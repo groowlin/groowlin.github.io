@@ -1574,6 +1574,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
             <div
               ref={paneViewportRef}
               className={styles.paneViewport}
+              data-home-games-panel={`home-tabpanel-${renderedTabIndex}`}
               onPointerDownCapture={(event) => {
                 if (event.pointerType !== "touch" || window.innerWidth > 767) return;
                 suppressSwipeClickUntilRef.current = 0;
@@ -1864,6 +1865,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
                                     };
                                   }}
                                   className={styles.itemContent}
+                                  data-home-case-content=""
                                 >
                                   <span className={styles.itemLabel}>{entry.label}</span>
                                   <span className={styles.itemMeta}>{entry.subtitle}</span>
@@ -1908,6 +1910,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
                                   };
                                 }}
                                 className={styles.itemContent}
+                                data-home-case-content=""
                               >
                                 <span className={[styles.itemLabel, styles.itemLabelSecondary].join(" ")}>{entry.label}</span>
                                 <span className={styles.itemMeta}>
@@ -1992,6 +1995,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
                                   };
                                 }}
                                 className={styles.itemContent}
+                                data-home-case-content=""
                               >
                                 <span className={styles.itemLabel}>{entry.label}</span>
                                 <span className={styles.itemMeta}>

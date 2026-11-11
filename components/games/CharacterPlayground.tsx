@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { CHARACTER_CONFIG, type CharacterController, type CharacterBounds, type CharacterPoint } from "./character-controller";
-import { GAME_CONFIG, HINT_CONFIG, METRIC_ZONE_CONFIG } from "./ceo-simulator/config";
+import { GAME_CONFIG, HINT_CONFIG } from "./ceo-simulator/config";
 import type { CeoRuntimeTuning } from "./ceo-simulator/runtime-tuning";
 import { CeoGame } from "./ceo-simulator/game-state";
 import { entityActivity, type GameEntity } from "./ceo-simulator/entities";
-import { worldToScreen, zonePolygon, type FieldLayout, type WorldPlane } from "./ceo-simulator/zones";
+import { worldToScreen, zoneRoundedPath, type FieldLayout, type WorldPlane } from "./ceo-simulator/zones";
 import styles from "./character-playground.module.css";
 
 type Props = { active: boolean; resetWhenHidden: boolean; getTuning: () => CeoRuntimeTuning; restartCommand: number };
@@ -19,8 +19,8 @@ type CharacterNodes = {
   hitArea: SVGRectElement | null;
   shadow: SVGEllipseElement | null;
 };
-type ZoneNodes = { polygon: SVGPolygonElement | null; label: SVGTextElement | null; requirement: SVGTextElement | null; aiMarker: SVGTextElement | null };
-type MetricNodes = { track: HTMLDivElement | null; fill: HTMLSpanElement | null; segments: (HTMLSpanElement | null)[] };
+type ZoneNodes = { path: SVGPathElement | null; label: SVGTextElement | null };
+type MetricNodes = { track: HTMLDivElement | null; fill: HTMLSpanElement | null };
 type OwnedPointer = { index: number; clientX: number; clientY: number };
 type Runtime = {
   setActivity: (active: boolean, resetWhenHidden: boolean) => void;
@@ -127,25 +127,25 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
   const characterLayerRef = useRef<SVGGElement>(null);
   const heldOverlayRef = useRef<SVGSVGElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
+  const bubbleTitleRef = useRef<HTMLHeadingElement>(null);
   const bubbleTextRef = useRef<HTMLParagraphElement>(null);
-  const bubbleWarningRef = useRef<HTMLSpanElement>(null);
   const countdownRef = useRef<HTMLSpanElement>(null);
-  const aiCountRef = useRef<HTMLSpanElement>(null);
   const verdictRef = useRef<HTMLParagraphElement>(null);
-  const metricsRef = useRef<MetricNodes[]>(METRICS.map(() => ({ track: null, fill: null, segments: [null, null, null] })));
+  const metricsRef = useRef<MetricNodes[]>(METRICS.map(() => ({ track: null, fill: null })));
   const reportRef = useRef<HTMLDivElement>(null);
   const reportValuesRef = useRef<(HTMLElement | null)[]>(REPORT_ITEMS.map(() => null));
   const restartRef = useRef<HTMLButtonElement>(null);
   const runtimeRef = useRef<Runtime | null>(null);
   const nodesRef = useRef<CharacterNodes[]>(ENTITY_SLOTS.map(() => ({ root: null, head: null, body: null, leftLeg: null, rightLeg: null, hitArea: null, shadow: null })));
   const heldNodesRef = useRef<CharacterNodes[]>(ENTITY_SLOTS.map(() => ({ root: null, head: null, body: null, leftLeg: null, rightLeg: null, hitArea: null, shadow: null })));
-  const zonesRef = useRef<ZoneNodes[]>(GAME_CONFIG.departments.map(() => ({ polygon: null, label: null, requirement: null, aiMarker: null })));
+  const zonesRef = useRef<ZoneNodes[]>(GAME_CONFIG.departments.map(() => ({ path: null, label: null })));
 
   useEffect(() => {
     const field = fieldRef.current;
     const root = rootRef.current;
     const header = headerRef.current;
-    if (!field || !root || !header) return;
+    const bubble = bubbleRef.current;
+    if (!field || !root || !header || !bubble) return;
     const trailEffects = trailEffectsRef.current;
     const landingEffects = landingEffectsRef.current;
     const trailEffectsContext = trailEffects?.getContext("2d") ?? null;
@@ -161,11 +161,6 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
     let accumulator = 0;
     let disposed = false;
     let impactAnimation: Animation | null = null;
-    let bubbleSignature = "";
-    let bubbleDesiredSignature = "";
-    let bubbleToken = 0;
-    let bubbleTimer = 0;
-    let bubbleFrame = 0;
     const previousRequirementState = new Map<string, boolean>();
     const successTimers = new Map<string, number>();
     const interfaceTextStates = new Map<string, { desired: string; displayed: string; timer: number; frame: number }>();
@@ -177,37 +172,13 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
     root.style.setProperty("--hint-opacity-max", String(HINT_CONFIG.opacityMax));
 
     function updateBubble() {
-      const popup = game?.contextualPopup ?? null;
-      const signature = popup ? `${popup.bubble}\u0000${popup.warning}\u0000${popup.text}` : "";
-      if (signature === bubbleDesiredSignature) return;
-      bubbleDesiredSignature = signature;
-      const token = ++bubbleToken;
-      if (bubbleTimer) window.clearTimeout(bubbleTimer);
-      if (bubbleFrame) cancelAnimationFrame(bubbleFrame);
-      const reveal = () => {
-        if (disposed || token !== bubbleToken || !popup) return;
-        setAttribute(bubbleRef.current, "data-kind", popup.bubble);
-        setText(bubbleTextRef.current, popup.text);
-        setText(bubbleWarningRef.current, popup.warning);
-        bubbleSignature = signature;
-        bubbleFrame = requestAnimationFrame(() => {
-          bubbleFrame = 0;
-          if (!disposed && token === bubbleToken) setAttribute(bubbleRef.current, "data-visible", "true");
-        });
-      };
-      setAttribute(bubbleRef.current, "data-visible", "false");
-      if (!popup) {
-        bubbleTimer = window.setTimeout(() => {
-          bubbleTimer = 0;
-          if (!disposed && token === bubbleToken) {
-            setText(bubbleTextRef.current, "");
-            setText(bubbleWarningRef.current, "");
-            bubbleSignature = "";
-          }
-        }, 220);
-      } else if (bubbleSignature) {
-        bubbleTimer = window.setTimeout(() => { bubbleTimer = 0; reveal(); }, 220);
-      } else reveal();
+      if (!game) return;
+      setAttribute(bubbleRef.current, "data-visible", game.finished ? "false" : "true");
+      if (game.finished) return;
+      const directive = game.currentDirective;
+      setText(bubbleTitleRef.current, directive.title);
+      const feedback = game.presentationState === "TASK_SUCCESS" ? "Выполнено" : game.presentationState === "CRISIS_RESULT" ? (game.lastCrisisResult ? "Выполнено" : "Не выполнено") : null;
+      transitionInterfaceText("task-helper", bubbleTextRef.current, feedback ?? directive.popup);
     }
 
     function triggerMetricSuccess(key: string, track: HTMLDivElement | null) {
@@ -264,11 +235,6 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
         if (game.crisisTimeRemaining !== null) setText(countdownRef.current, game.crisisTimeRemaining.toFixed(1) + " с");
         countdownRef.current.style.setProperty("--countdown-progress", String((game.crisisTimeRemaining ?? 0) / getTuning().transition.crisisTimer));
       }
-      const aiCountRequirement = game.requirements.find((item) => item.id === "ai-count");
-      if (aiCountRef.current) {
-        setAttribute(aiCountRef.current, "data-met", aiCountRequirement?.met ? "true" : "false");
-        transitionInterfaceText("ai-count", aiCountRef.current, aiCountRequirement ? `AI ${aiCountRequirement.current}/${aiCountRequirement.target}` : "");
-      }
       METRICS.forEach((metric, index) => {
         const nodes = metricsRef.current[index];
         const requirement = game!.requirements.find((candidate) => candidate.metric === metric.id);
@@ -283,37 +249,16 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
         const thresholds = getTuning().thresholds;
         const normal = thresholds[`${metric.id}Normal` as keyof typeof thresholds];
         const high = thresholds[`${metric.id}High` as keyof typeof thresholds];
-        const widths = [normal, high - normal, GAME_CONFIG.metrics.max - high];
         const currentZoneIndex = value < normal ? 0 : value < high ? 1 : 2;
         nodes.track?.style.setProperty("--metric-fill-color", METRIC_ZONE_COLORS[currentZoneIndex]);
-        let segmentLeft = 0;
-        nodes.segments.forEach((segment, segmentIndex) => {
-          if (segment) {
-            segment.style.left = segmentLeft + "%";
-            segment.style.width = widths[segmentIndex] + "%";
-          }
-          segmentLeft += widths[segmentIndex];
-          const zone = ["low", "normal", "high"][segmentIndex];
-          setAttribute(segment, "data-target", requirement?.acceptableZones?.includes(zone as "low" | "normal" | "high") ? "true" : "false");
-          setAttribute(segment, "data-unmet", requirement && !requirement.met && requirement.acceptableZones?.includes(zone as "low" | "normal" | "high") ? "true" : "false");
-        });
         const requirementKey = `${game!.currentDirective.id}:${metric.id}`;
         const previousMet = previousRequirementState.get(requirementKey);
         if (previousMet === false && requirement?.met) triggerMetricSuccess(requirementKey, nodes.track);
         if (requirement) previousRequirementState.set(requirementKey, requirement.met);
       });
-      game.zones.forEach((zone, index) => {
-        const progress = game!.departmentProgress.find((item) => item.zoneId === zone.id);
-        const aiRequirement = game!.requirements.find((item) => item.id === `ai-${zone.id}`);
-        const aiPlaced = game!.entities.some((entity) => entity.type === "ai" && entity.assignedZoneId === zone.id);
-        const aiActive = game!.entities.some((entity) => entity.type === "ai" && entity.assignedZoneId === zone.id && game!.entities.some((human) => human.type === "human" && human.assignedZoneId === zone.id && entityActivity(human) === "ASSIGNED"));
-        const showAiMarker = Boolean(aiRequirement || (aiCountRequirement && aiPlaced));
+      game.zones.forEach((_zone, index) => {
         const label = GAME_CONFIG.departments[index].label;
         setText(zonesRef.current[index].label, label);
-        transitionInterfaceText(`department-${zone.id}`, zonesRef.current[index].requirement, progress ? `${progress.current}/${progress.target}` : "");
-        setAttribute(zonesRef.current[index].requirement, "data-met", progress?.met ? "true" : "false");
-        transitionInterfaceText(`ai-zone-${zone.id}`, zonesRef.current[index].aiMarker, showAiMarker ? "AI" : "");
-        setAttribute(zonesRef.current[index].aiMarker, "data-active", aiActive ? "true" : "false");
       });
       for (const entity of game.entities) {
         if (entity.type !== "ai") continue;
@@ -342,6 +287,9 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       for (const index of ENTITY_SLOTS) {
         const entity = game.entityAt(index);
         if (entity) {
+          const hasCoworker = entity.type === "ai" && Boolean(entity.assignedZoneId && game.entities.some((human) => human.type === "human" && human.assignedZoneId === entity.assignedZoneId && entityActivity(human) === "ASSIGNED"));
+          setAttribute(nodesRef.current[index].root, "data-coworker", hasCoworker ? "true" : "false");
+          setAttribute(heldNodesRef.current[index].root, "data-coworker", hasCoworker ? "true" : "false");
           drawCharacter(nodesRef.current[index], entity, game.plane, getTuning());
           drawCharacter(heldNodesRef.current[index], entity, game.plane, getTuning());
           const held = entity.controller.grabbedPointerId !== null;
@@ -379,16 +327,11 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
     function drawZones() {
       if (!game || !layout) return;
       game.zones.forEach((zone, index) => {
-        const { polygon, label, requirement, aiMarker } = zonesRef.current[index];
-        const corners = zonePolygon(zone, game!.plane);
-        setAttribute(polygon, "points", corners.map((point) => point.x + "," + point.y).join(" "));
+        const { path, label } = zonesRef.current[index];
+        setAttribute(path, "d", zoneRoundedPath(zone, game!.plane, 6));
         const center = worldToScreen({ x: zone.bounds.x + zone.bounds.width / 2, y: zone.bounds.y }, game!.plane);
         label?.setAttribute("x", String(center.x));
         label?.setAttribute("y", String(center.y + layout!.gap + layout!.labelHeight / 2));
-        requirement?.setAttribute("x", String(center.x));
-        requirement?.setAttribute("y", String(center.y + layout!.gap + layout!.labelHeight / 2 + layout!.labelHeight));
-        aiMarker?.setAttribute("x", String(center.x));
-        aiMarker?.setAttribute("y", String(center.y + layout!.gap + layout!.labelHeight / 2 + layout!.labelHeight * 2));
       });
     }
 
@@ -446,7 +389,7 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       const elapsed = previousTime ? Math.max(0, (time - previousTime) / 1000) : 0;
       previousTime = time;
       const wasFinished = game.finished;
-      game.advance(elapsed);
+      game.advance(elapsed, reducedMotion);
       if (!wasFinished && game.finished) {
         releasePointers();
         stop();
@@ -476,9 +419,6 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
 
     function createGame() {
       if (!bounds.width || !bounds.height || !layout) return;
-      bubbleToken += 1;
-      if (bubbleTimer) { window.clearTimeout(bubbleTimer); bubbleTimer = 0; }
-      if (bubbleFrame) { cancelAnimationFrame(bubbleFrame); bubbleFrame = 0; }
       for (const timer of successTimers.values()) window.clearTimeout(timer);
       successTimers.clear();
       for (const state of interfaceTextStates.values()) {
@@ -488,8 +428,6 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       interfaceTextStates.clear();
       for (const metric of metricsRef.current) setAttribute(metric.track, "data-success", "false");
       previousRequirementState.clear();
-      bubbleSignature = "";
-      bubbleDesiredSignature = "";
       setAttribute(bubbleRef.current, "data-visible", "false");
       game = new CeoGame(bounds, layout, getTuning);
       drawZones();
@@ -507,7 +445,9 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       const nextLayout: FieldLayout = {
         inset: parseFloat(style.paddingLeft),
         gap: parseFloat(style.columnGap),
-        headerBottom: header!.offsetTop + header!.offsetHeight,
+        // Keep a stable top reserve for short/hidden hints; longer copy can grow it.
+        headerBottom: Math.max(parseFloat(style.paddingTop) + header!.offsetHeight, bubble!.offsetTop + bubble!.offsetHeight),
+        hudTop: header!.offsetTop,
         labelHeight: label ? parseFloat(getComputedStyle(label).lineHeight) : parseFloat(style.lineHeight),
 
       };
@@ -607,6 +547,7 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
     const observer = new ResizeObserver(measure);
     observer.observe(field);
     observer.observe(header);
+    observer.observe(bubble);
     const onVisibilityChange = () => {
       if (document.hidden) { stop(); releasePointers(); }
       else start();
@@ -625,8 +566,6 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       disposed = true;
       enabled = false;
       stop();
-      if (bubbleTimer) window.clearTimeout(bubbleTimer);
-      if (bubbleFrame) cancelAnimationFrame(bubbleFrame);
       for (const timer of successTimers.values()) window.clearTimeout(timer);
       successTimers.clear();
       for (const state of interfaceTextStates.values()) {
@@ -658,13 +597,12 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
         <div className={styles.metrics} aria-label="Показатели команды">
           {METRICS.map((metric, index) => (
             <div key={metric.id} className={styles.metric}>
-              <div className={styles.metricLabel}>
-                <span className={styles.metricName}><span className={styles.metricIconSlot} data-role="metric-icon-placeholder" aria-hidden="true" />{metric.label}</span>
-                {index === 2 && <><span ref={aiCountRef} className={styles.aiCount} data-visible="false" /><span ref={countdownRef} className={styles.countdown} data-visible="false" /></>}
-              </div>
               <div ref={(node) => { metricsRef.current[index].track = node; }} className={styles.metricTrack} role="meter" aria-label={metric.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}>
-                {METRIC_ZONE_CONFIG[metric.id].map((zone, zoneIndex) => <span key={zone.id} ref={(node) => { metricsRef.current[index].segments[zoneIndex] = node; }} className={styles.metricSegment} data-zone={zone.id} />)}
                 <span ref={(node) => { metricsRef.current[index].fill = node; }} className={styles.metricFill} />
+              </div>
+              <div className={styles.metricLabel}>
+                <span className={styles.metricName}>{metric.label}</span>
+                {index === 2 && <span ref={countdownRef} className={styles.countdown} data-visible="false" />}
               </div>
             </div>
           ))}
@@ -678,13 +616,11 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
         onLostPointerCapture={(event) => runtimeRef.current?.up(event, true)}>
         {GAME_CONFIG.departments.map((department, index) => (
           <g key={department.id} className={styles.zone}>
-            <polygon ref={(node) => {
-              zonesRef.current[index].polygon = node;
+            <path ref={(node) => {
+              zonesRef.current[index].path = node;
               node?.style.setProperty("--zone-color", department.roleColor);
             }} />
             <text ref={(node) => { zonesRef.current[index].label = node; }} className={styles.zoneLabel}>{department.label}</text>
-            <text ref={(node) => { zonesRef.current[index].requirement = node; }} className={styles.zoneRequirement} data-visible="false" />
-            <text ref={(node) => { zonesRef.current[index].aiMarker = node; }} className={styles.aiMarker} />
           </g>
         ))}
         <g className={styles.shadows} aria-hidden="true">
@@ -739,9 +675,9 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
           );
         })}
       </svg>
-      <div ref={bubbleRef} className={styles.contextBubble} data-kind="normal" data-visible="false" role="status" aria-live="polite">
-        <span ref={bubbleWarningRef} className={styles.bubbleWarning} aria-hidden="true">!</span>
-        <p ref={bubbleTextRef}>Соберите базовую команду</p>
+      <div ref={bubbleRef} className={styles.contextBubble} data-visible="false" role="status" aria-live="polite">
+        <h2 ref={bubbleTitleRef} className={styles.taskTitle}>Распределите людей по отделам</h2>
+        <p ref={bubbleTextRef} className={styles.taskHelper} data-visible="false" />
       </div>
       <div ref={reportRef} className={styles.report} data-visible="false" aria-hidden="true" role="status" aria-live="polite">
         <h2>AI-ТРАНСФОРМАЦИЯ ЗАВЕРШЕНА</h2>

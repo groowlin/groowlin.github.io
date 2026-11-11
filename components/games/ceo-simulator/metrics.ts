@@ -1,8 +1,9 @@
-import { DEPENDENCY_CONFIG, GAME_CONFIG, WORKER_CONFIG, ZONE_CONFIG, type ZoneId } from "./config";
+import { DEPENDENCY_CONFIG, GAME_CONFIG, WORKER_CONFIG, ZONE_CONFIG, type MetricModifier, type ZoneId } from "./config";
 import { isEntityActive, type GameEntity } from "./entities";
-export type GameMetrics = { speed: number; quality: number; budget: number; rawExpenses: number; activeHumans: number; activeAI: number; effectiveAI: number; effectiveAiZones: ZoneId[]; baseSpeed: number; baseQuality: number; blockedBy: ZoneId[] };
+export type GameMetrics = { speed: number; quality: number; budget: number; rawSpeed: number; rawQuality: number; rawBudget: number; rawExpenses: number; activeHumans: number; activeAI: number; effectiveAI: number; effectiveAiZones: ZoneId[]; baseSpeed: number; baseQuality: number; blockedBy: ZoneId[] };
 type Balance = { humanCost: number; aiCost: number; aiSpeedOneHuman: number; aiSpeedTwoHumans: number };
-export function calculateMetrics(entities: GameEntity[], balance: Balance = WORKER_CONFIG): GameMetrics {
+const ZERO_MODIFIER: MetricModifier = { speed: 0, quality: 0, budget: 0 };
+export function calculateMetrics(entities: GameEntity[], balance: Balance = WORKER_CONFIG, modifier: MetricModifier = ZERO_MODIFIER): GameMetrics {
   const active = entities.filter(isEntityActive), humans = active.filter((entity) => entity.type === "human"), robots = active.filter((entity) => entity.type === "ai");
   let baseSpeed = 0, baseQuality = 0;
   const humanCounts = new Map<ZoneId, number>();
@@ -16,6 +17,8 @@ export function calculateMetrics(entities: GameEntity[], balance: Balance = WORK
   if (!humanCounts.has("QA")) { quality -= DEPENDENCY_CONFIG.noQaQualityPenalty; blockedBy.push("QA"); }
   const clamp = (value: number) => Math.max(GAME_CONFIG.metrics.min, Math.min(GAME_CONFIG.metrics.max, value));
   const rawExpenses = humans.length * balance.humanCost + effectiveAiZones.length * balance.aiCost;
-  return { speed: clamp(speed), quality: clamp(quality), budget: clamp(GAME_CONFIG.metrics.initialBudget - rawExpenses), rawExpenses, activeHumans: humans.length, activeAI: robots.length, effectiveAI: effectiveAiZones.length, effectiveAiZones, baseSpeed, baseQuality, blockedBy };
+  const rawSpeed = clamp(speed), rawQuality = clamp(quality), rawBudget = clamp(GAME_CONFIG.metrics.initialBudget - rawExpenses);
+  const hasActiveHumans = humans.length > 0;
+  return { speed: hasActiveHumans ? clamp(rawSpeed + modifier.speed) : 0, quality: hasActiveHumans ? clamp(rawQuality + modifier.quality) : 0, budget: clamp(rawBudget + modifier.budget), rawSpeed, rawQuality, rawBudget, rawExpenses, activeHumans: humans.length, activeAI: robots.length, effectiveAI: effectiveAiZones.length, effectiveAiZones, baseSpeed, baseQuality, blockedBy };
 }
 export function calculateIncome({ speed, quality, budget }: Pick<GameMetrics, "speed" | "quality" | "budget">): number { const weights = GAME_CONFIG.report; return Math.round(speed * weights.speedMultiplier + quality * weights.qualityMultiplier + budget * weights.budgetMultiplier); }

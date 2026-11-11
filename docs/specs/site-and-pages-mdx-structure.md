@@ -102,6 +102,12 @@ itemStickers:
 ### Body
 - Может содержать markdown/MDX-заметки, но в текущем UI не отображается.
 
+### Hover behavior
+- Navigation top-card backing follows the variant-specific states and delayed return-home fade in the canonical [Top Card contract](../../design-system-spec.md#top-card-card). First entry on home is transparent immediately; client returns retain the backing before its fade, while hover keeps it visible. The right arrow follows backing visibility, including the return-home hold and fade; keyboard focus retains its outline. Colors, timing, mobile behavior and reduced-motion handling follow that same contract.
+
+### Layout
+- Navigation top cards place the avatar above the left-aligned text block, with the right arrow centered against the avatar. The backing shares the widest configured state's content width plus extra right space, constrained to available width; avatar and text align with the home list. Element sizes, extra space, stage/viewport height and deformation anchoring follow the canonical [Top Card contract](../../design-system-spec.md#top-card-card) and [persistent shell motion](../../design-system-spec.md#persistent-shell-and-top-card-motion). A hidden in-flow grid of all configured states sizes both animated and reduced-motion stages without DOM measurement. The embedded `PortfolioMotionDemo` keeps its existing layout.
+
 ## 4. Static Pages (`content/pages/about.mdx`)
 
 ### Supported files
@@ -138,7 +144,7 @@ itemStickers:
 - `gameItems` поддерживается schema/loader и `HomeShowcaseConfig`. Ручной `HomeFrontmatter` сейчас не содержит этого поля; он не определяет runtime-валидацию и не является полной копией схемы.
 - `lib/content/site.server.ts` дополнительно fail-fast проверяет, что каждый ключ `itemStickers`, `gameItems` и `plannedItems` присутствует среди slug, реально перечисленных в body `home.mdx`; один slug не может одновременно быть игрой и будущим кейсом. При сборке списка `app/page.tsx` также отклоняет совпадение будущего кейса с опубликованным work entry. `plannedItems` поддерживается схемой, типами и loader.
 - Загрузка и рендер выполняются через `lib/content/site.server.ts`.
-- Runtime-зависимости не расширяют MDX-контракт: серверная главная импортирует лёгкий `GamesExperienceEntry` только внутри включённой ветки build-флага; эта клиентская граница использует SSR-enabled dynamic import `GamesExperience`, чтобы не объединять игровую реализацию с initial chunks отключённой страницы. Inline media, модалка, debug UI и demo разделяются по [ДС — Client runtime loading](../../design-system-spec.md#client-runtime-loading). Отключённые игры не получают initial HTML/RSC reference; существующий SSR маскота/frame при включённых играх сохраняется.
+- Runtime-зависимости не расширяют MDX-контракт: корневой layout импортирует лёгкий `GamesExperienceEntry` только внутри включённой ветки build-флага; эта клиентская граница использует SSR-enabled dynamic import `GamesExperience`, чтобы не объединять игровую реализацию с initial chunks отключённой страницы. Inline media, модалка, debug UI и demo разделяются по [ДС — Client runtime loading](../../design-system-spec.md#client-runtime-loading). Отключённые игры не получают initial HTML/RSC reference; существующий SSR маскота/frame при включённых играх сохраняется.
 
 ## 7. Motion and Reveal Contract
 - Caption under a Home work preview is `HomeWorkEntry.previewCaption`: the work loader prioritizes the approved optional work frontmatter `previewCaption`, then falls back to the nonempty body of the exact `Мой вклад` short-summary section. Without either source the caption is omitted; differently named sections are not substituted. Planned donor previews have no caption. The approved standalone caption leaves short/full case copy unchanged; Home frontmatter is unchanged. Source mapping is canonical in [the case contract](portfolio-case-json-structure.md#shortsummary-rules); caption layout, local gap, readiness-gated delay, separate movement/opacity tracks and reduced-motion lifecycle follow [Home showcase motion](../../design-system-spec.md#home-showcase-motion), with fractional transform rendering per [Text animation](../../design-system-spec.md#text-animation).

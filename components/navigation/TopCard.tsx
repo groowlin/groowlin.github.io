@@ -82,7 +82,8 @@ export function TopCard({ card, className, showArrow = true }: TopCardProps) {
     <Link
       href={card.link}
       scroll={false}
-      className={[styles.card, className].filter(Boolean).join(" ")}
+      className={[styles.card, card.variant === "to-profile" ? styles.homeGlass : "", className].filter(Boolean).join(" ")}
+      data-top-card-variant={card.variant}
       {...getExternalLinkProps(card.link)}
     >
       <TopCardBody card={card} showArrow={showArrow} />

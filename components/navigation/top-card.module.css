@@ -6,10 +6,22 @@
   border-radius: var(--home-top-card-radius);
   overflow: hidden;
   isolation: isolate;
-  background-color: var(--home-top-card-bg);
+  background-color: transparent;
   color: var(--home-top-card-text-primary);
   text-decoration: none;
   transition: background-color 320ms ease-in-out;
+}
+
+.card:not(.visualCard) {
+  --top-card-alignment-inset: var(--home-rounding-compensation);
+  --top-card-offset: calc(var(--top-card-alignment-inset) - var(--home-top-card-padding));
+  width: max-content;
+  max-width: calc(100% - var(--top-card-offset));
+  min-width: min(
+    calc(100% - var(--top-card-offset)),
+    calc(var(--home-avatar-size) + var(--home-top-card-content-gap) + var(--home-arrow-size) + (var(--home-top-card-padding) * 2))
+  );
+  margin-left: var(--top-card-offset);
 }
 
 /* Shimmer disabled: keep block for quick restore.
@@ -33,6 +45,13 @@
   align-items: center;
   gap: var(--home-top-card-content-gap);
   padding-right: calc(var(--home-arrow-size) + var(--home-top-card-padding));
+}
+
+.card:not(.visualCard) .row,
+:global([data-top-card-stage]) .visualCard .row {
+  flex-direction: column;
+  align-items: flex-start;
+  padding-right: 0;
 }
 
 .photoWrap {
@@ -104,6 +123,11 @@
   transform: translateY(-50%);
 }
 
+.card:not(.visualCard) .arrow {
+  top: calc(var(--home-top-card-padding) + (var(--home-avatar-size) - var(--home-arrow-size)) / 2);
+  transform: none;
+}
+
 .arrowGlyph {
   display: block;
   color: var(--home-top-card-text-primary);
@@ -115,7 +139,82 @@
   display: block;
 }
 
+.card .arrowGlyph {
+  opacity: 0;
+  transition: opacity 320ms ease-in-out;
+}
+
+.card:hover .arrowGlyph,
+.card[data-top-card-variant="to-home"] .arrowGlyph,
+:global([data-home-background-held="true"]) .card .arrowGlyph {
+  opacity: 1;
+}
+
 .card:hover {
+  background-color: #f0f3f6;
+}
+
+.card[data-top-card-variant="to-home"] {
+  background-color: var(--color-gray-35);
+}
+
+.homeGlass {
+  isolation: isolate;
+}
+
+.card.homeGlass {
+  overflow: visible;
+}
+
+.homeGlass::before,
+.homeGlass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 320ms ease-in-out;
+}
+
+.homeGlass::before {
+  box-sizing: border-box;
+  border: 1px solid var(--surface-glass-border);
+  background: linear-gradient(180deg, var(--surface-glass-start), var(--surface-glass-end));
+  box-shadow:
+    inset 0 2px 4px 0 var(--color-white),
+    inset 0 -4px 4px 0 var(--white-50),
+    inset 0 -4px 16px 0 var(--color-white),
+    inset 0 4px 10px 0 var(--brand-shadow-07),
+    0 4px 14px -10px var(--brand-shadow-40),
+    0 11px 28px -10px var(--brand-shadow-10);
+}
+
+.homeGlass::after {
+  background: radial-gradient(
+    ellipse 80% 44% at 50% var(--lgy, 50%),
+    var(--white-90),
+    var(--white-20) 42%,
+    transparent 70%
+  );
+}
+
+.card.homeGlass:hover {
+  background-color: transparent;
+}
+
+.card.homeGlass:hover::before,
+:global([data-top-card-stage]:hover) .homeGlass::before {
+  opacity: 1;
+}
+
+.card.homeGlass:hover::after,
+:global([data-top-card-stage]:hover) .homeGlass::after {
+  opacity: 0.72;
+}
+
+.card[data-top-card-variant="to-home"]:hover {
   background-color: #f0f3f6;
 }
 
@@ -212,7 +311,10 @@
 */
 
 @media (prefers-reduced-motion: reduce) {
-  .card {
+  .card,
+  .card .arrowGlyph,
+  .homeGlass::before,
+  .homeGlass::after {
     transition: none;
   }
 
@@ -225,11 +327,16 @@
 }
 
 @media (max-width: 767px) {
+  .card:not(.visualCard) {
+    --top-card-alignment-inset: var(--layout-mobile-content-inset);
+  }
+
   .card {
     width: 100%;
   }
 
-  .card:hover {
+  .card:hover,
+  .card[data-top-card-variant="to-home"]:hover {
     background-color: var(--home-top-card-bg);
   }
 

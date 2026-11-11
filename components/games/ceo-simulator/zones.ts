@@ -5,11 +5,13 @@ import { isEntityActive, type GameEntity } from "./entities";
 export type ZoneBounds = { x: number; y: number; width: number; height: number };
 export type WorldPlane = { bounds: CharacterWorkArea; origin: CharacterPoint; scaleX: number; scaleY: number; depthSkewX: number };
 export type DepartmentZone = { id: ZoneId; type: ZoneId; bounds: ZoneBounds; humans: string[]; robots: string[] };
-export type FieldLayout = { inset: number; gap: number; headerBottom: number; labelHeight: number; hintHeight?: number };
+export type FieldLayout = { inset: number; gap: number; headerBottom: number; labelHeight: number; hintHeight?: number; hudTop?: number };
 
 export function createPlane(field: CharacterBounds, layout: FieldLayout): WorldPlane {
   const config = GAME_CONFIG.world;
-  const originY = field.height - layout.inset - (layout.hintHeight ?? config.hintClearance);
+  const originY = layout.hudTop !== undefined
+    ? layout.hudTop - layout.gap
+    : field.height - layout.inset - (layout.hintHeight ?? config.hintClearance);
   const top = layout.headerBottom + layout.gap + config.characterClearance;
   const width = Math.max(1, field.width - layout.inset * 2);
   const height = Math.max(1, originY - top);
@@ -50,6 +52,22 @@ export function createZones(): DepartmentZone[] {
 export function zonePolygon(zone: DepartmentZone, plane: WorldPlane): CharacterPoint[] {
   const { x, y, width, height } = zone.bounds;
   return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }].map((point) => worldToScreen(point, plane));
+}
+export function zoneRoundedPath(zone: DepartmentZone, plane: WorldPlane, radius = 6): string {
+  const points = zonePolygon(zone, plane);
+  const start = points.map((point, index) => {
+    const previous = points[(index + points.length - 1) % points.length];
+    const distance = Math.hypot(point.x - previous.x, point.y - previous.y) || 1;
+    const offset = Math.min(radius, distance / 2);
+    return { x: point.x + (previous.x - point.x) * offset / distance, y: point.y + (previous.y - point.y) * offset / distance };
+  });
+  const end = points.map((point, index) => {
+    const next = points[(index + 1) % points.length];
+    const distance = Math.hypot(next.x - point.x, next.y - point.y) || 1;
+    const offset = Math.min(radius, distance / 2);
+    return { x: point.x + (next.x - point.x) * offset / distance, y: point.y + (next.y - point.y) * offset / distance };
+  });
+  return points.map((point, index) => `${index ? "L" : "M"}${start[index].x},${start[index].y} Q${point.x},${point.y} ${end[index].x},${end[index].y}`).join(" ") + " Z";
 }
 export function workAreaFor(zone: DepartmentZone): CharacterWorkArea {
   const inset = GAME_CONFIG.world.workInset;

@@ -52,8 +52,8 @@ export async function waitForReturnThenReveal(
 }
 
 async function scrollTo(destination: number, reducedMotion: boolean, signal: AbortSignal, onStart?: () => void): Promise<void> {
-  const maximum = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-  const nextTop = Math.max(0, Math.min(destination, maximum));
+  const reachableTop = () => Math.max(0, Math.min(destination, Math.max(0, document.documentElement.scrollHeight - window.innerHeight)));
+  const nextTop = reachableTop();
   if (Math.abs(window.scrollY - nextTop) <= 1) { onStart?.(); return; }
 
   await new Promise<void>((resolve, reject) => {
@@ -67,7 +67,7 @@ async function scrollTo(destination: number, reducedMotion: boolean, signal: Abo
       signal.removeEventListener("abort", cancel);
     };
     const finish = () => {
-      if (!moved && Math.abs(window.scrollY - nextTop) > 1) return;
+      if (!moved && Math.abs(window.scrollY - reachableTop()) > 1) return;
       cleanup();
       resolve();
     };
@@ -79,7 +79,7 @@ async function scrollTo(destination: number, reducedMotion: boolean, signal: Abo
         stableFrames = 0;
       } else stableFrames += 1;
       previous = current;
-      if (moved && stableFrames >= 4) finish();
+      if (Math.abs(current - reachableTop()) <= 1 || (moved && stableFrames >= 4)) finish();
       else frame = requestAnimationFrame(sample);
     };
     document.addEventListener("scrollend", finish);

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate, useReducedMotion } from "framer-motion";
 import { DeferredGameModeShell, type DeferredGameModeShellHandle } from "./DeferredGameModeShell";
 import { MascotMessage } from "./MascotMessage";
@@ -12,21 +12,13 @@ import { createReactionState, hydrateReactionState, parseReactionState, reactToE
 import { pixelPerfectReactionConfig } from "./reactions/pixel-perfect";
 import { mascotCopy } from "./reactions/copy";
 import { calculateGameFrameTop, nextFrame, scrollToElement, scrollToPageBottom, waitForCloseExit, waitForReturnThenReveal, type ExperiencePhase } from "./experience-lifecycle";
-import { clearMascotVisual, freezeMascotVisual, prepareMascotExit, resetMascot, revealMascot } from "./mascot-motion";
+import { clearMascotVisual, freezeMascotVisual, hideMascotAtAnchor, prepareMascotExit, revealMascot } from "./mascot-motion";
 import styles from "./games-entry.module.css";
-
-function subscribeDesktop(callback: () => void) {
-  const media = window.matchMedia("(min-width: 768px)");
-  media.addEventListener("change", callback);
-  return () => media.removeEventListener("change", callback);
-}
-function getDesktopSnapshot() { return window.matchMedia("(min-width: 768px)").matches; }
-function getServerDesktopSnapshot() { return false; }
 
 const DEFAULT_MESSAGE = { title: mascotCopy.default.title, body: mascotCopy.default.body };
 const REACTIONS_SESSION_KEY = "portfolio.games.reactions.v1";
 
-export function GamesExperience() {
+export function GamesExperience({ routeActive, onExitComplete }: { routeActive: boolean; onExitComplete: () => void }) {
   const [session, setSession] = useState(createGamesSession);
   const [mascotOpen, setMascotOpen] = useState(false);
   const [ready, setReady] = useState(false);
@@ -49,8 +41,152 @@ export function GamesExperience() {
   const restoreRequestedRef = useRef(false);
   const restoreRunRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(false);
-  const desktop = useSyncExternalStore(subscribeDesktop, getDesktopSnapshot, getServerDesktopSnapshot);
+  const desktop = routeActive;
+  const routeActiveRef = useRef(routeActive);
+  routeActiveRef.current = routeActive;
+  const [geometryReady, setGeometryReady] = useState(false);
+  const [presence, setPresence] = useState<"pending" | "entering" | "present" | "exiting">("pending");
+  const presenceRef = useRef(presence);
+  presenceRef.current = presence;
+  const presenceRunRef = useRef<AbortController | null>(null);
+  const mascotSnapshotRef = useRef<{ left: number; top: number } | null>(null);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const reducedMotion = useReducedMotion();
+
+  useLayoutEffect(() => {
+    hideMascotAtAnchor(entryRef.current);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!routeActive) return;
+    let animationFrame = 0;
+    const sample = () => {
+      const entry = entryRef.current;
+      if (entry && entry.style.opacity !== "0" && presenceRef.current !== "pending") {
+        const rect = entry.getBoundingClientRect();
+        mascotSnapshotRef.current = { left: rect.left, top: rect.top };
+      }
+      animationFrame = requestAnimationFrame(sample);
+    };
+    sample();
+    return () => cancelAnimationFrame(animationFrame);
+  }, [routeActive]);
+
+  useLayoutEffect(() => {
+    if (routeActive) {
+      if (presenceRef.current === "exiting") {
+        const isOpen = sessionRef.current.isOpen;
+        phaseRef.current = isOpen ? "open" : "closed";
+        setPhase(phaseRef.current);
+        setMascotOpen(isOpen);
+        restoreRequestedRef.current = isOpen;
+        setRestoreVisual(isOpen ? "waiting" : null);
+      }
+      return;
+    }
+    ++toggleRequestRef.current;
+    interactionRef.current?.abort();
+    restoreRunRef.current?.abort();
+    restoreRunRef.current = null;
+    presenceRunRef.current?.abort();
+    const controller = new AbortController();
+    presenceRunRef.current = controller;
+    const entry = entryRef.current;
+    const snapshot = mascotSnapshotRef.current;
+    if (entry && snapshot && entry.style.opacity !== "0") {
+      entry.style.position = "fixed";
+      entry.style.left = `${snapshot.left}px`;
+      entry.style.top = `${snapshot.top}px`;
+      entry.style.bottom = "auto";
+      entry.style.transform = "none";
+    }
+    freezeMascotVisual(entry);
+    const exit = prepareMascotExit(entry, Boolean(reducedMotion), controller.signal);
+    setPresence("exiting");
+    void exit().then(() => {
+      if (!controller.signal.aborted && !routeActiveRef.current) onExitComplete();
+    }).catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
+    });
+    return () => controller.abort();
+  }, [routeActive, onExitComplete]);
+
+  useEffect(() => {
+    if (!routeActive || !ready || !geometryReady || restoreVisual !== null || restoreRequestedRef.current) return;
+    if (presenceRef.current === "present" || presenceRef.current === "entering") return;
+    presenceRunRef.current?.abort();
+    const controller = new AbortController();
+    presenceRunRef.current = controller;
+    setPresence("entering");
+    void (async () => {
+      try {
+        await waitForScrollRestoration(controller.signal);
+        await nextFrame(controller.signal);
+        clearMascotVisual(entryRef.current);
+        await revealMascot(entryRef.current, Boolean(reducedMotion), controller.signal, sessionRef.current.isOpen ? 0 : 2000);
+        if (!controller.signal.aborted && routeActiveRef.current) setPresence("present");
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
+      }
+    })();
+    return () => controller.abort();
+  }, [routeActive, ready, geometryReady, restoreVisual]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    const experience = experienceRef.current;
+    if (!experience) return;
+    let observedHome: HTMLElement | null = null;
+    let animationFrame = 0;
+    const update = () => {
+      animationFrame = 0;
+      const home = document.querySelector<HTMLElement>("[data-home-games-panel]");
+      if (!home) return;
+      if (home !== observedHome) {
+        if (observedHome) resizeObserver.unobserve(observedHome);
+        resizeObserver.observe(home);
+        observedHome = home;
+      }
+      const pane = document.getElementById(home.dataset.homeGamesPanel ?? "");
+      const items = pane?.querySelectorAll<HTMLElement>("[data-home-case-content]");
+      const lastItem = items?.[items.length - 1];
+      const experienceTop = layoutTop(experience);
+      const lastBottom = lastItem ? layoutTop(lastItem) + lastItem.offsetHeight : experienceTop;
+      const css = getComputedStyle(experience);
+      const mascotHeight = parseFloat(css.getPropertyValue("--games-mascot-height"));
+      const gap = parseFloat(css.getPropertyValue("--games-case-gap"));
+      const closedBottom = Math.max(window.innerHeight, lastBottom + gap + mascotHeight, experienceTop);
+      experience.style.setProperty("--games-closed-height", `${closedBottom - experienceTop}px`);
+      experience.style.setProperty("--games-closed-mascot-top", `${Math.max(window.innerHeight - mascotHeight, lastBottom + gap - window.scrollY)}px`);
+      experience.dataset.gamesGeometryReady = "";
+      setGeometryReady(true);
+    };
+    const scheduleUpdate = () => {
+      if (!animationFrame) animationFrame = requestAnimationFrame(update);
+    };
+    const resizeObserver = new ResizeObserver(scheduleUpdate);
+    for (const sibling of experience.parentElement?.children ?? []) {
+      if (sibling !== experience) resizeObserver.observe(sibling);
+    }
+    const mutationObserver = new MutationObserver((records) => {
+      if (records.some((record) => !experience.contains(record.target))) scheduleUpdate();
+    });
+    if (experience.parentElement) {
+      mutationObserver.observe(experience.parentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-home-games-panel"] });
+    }
+    update();
+    window.addEventListener("resize", scheduleUpdate);
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    return () => {
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      cancelAnimationFrame(animationFrame);
+      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("scroll", scheduleUpdate);
+      setGeometryReady(false);
+    };
+  }, [desktop]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -79,6 +215,7 @@ export function GamesExperience() {
       cancelled = true;
       mountedRef.current = false;
       interactionRef.current?.abort();
+      presenceRunRef.current?.abort();
     };
   }, []);
 
@@ -112,6 +249,7 @@ export function GamesExperience() {
         restoreRequestedRef.current = false;
         if (mountedRef.current) setRestoreVisual(null);
       } catch (error) {
+        if (signal.aborted) return;
         if (!frame && !signal.aborted && mountedRef.current) {
           // A failed chunk request leaves the entry usable for another attempt.
           setSession((previous) => ({ ...previous, isOpen: false }));
@@ -144,24 +282,6 @@ export function GamesExperience() {
     try { sessionStorage.setItem(GAMES_SESSION_KEY, JSON.stringify(session)); }
     catch { /* Runtime stays usable when browser storage is unavailable. */ }
   }, [ready, session]);
-
-  useEffect(() => {
-    if (!ready || desktop) return;
-    interactionRef.current?.abort();
-    const frame = panelRef.current?.querySelector<HTMLElement>("[data-game-frame]");
-    const stableProgress = session.isOpen ? "1" : "0";
-    frame?.style.setProperty("--games-frame-progress", stableProgress);
-    frame?.style.setProperty("--games-frame-scale-progress", stableProgress);
-    resetMascot(entryRef.current);
-    clearMascotVisual(entryRef.current);
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
-      phaseRef.current = session.isOpen ? "open" : "closed";
-      setPhase(phaseRef.current);
-    });
-    return () => { cancelled = true; };
-  }, [desktop, ready, session.isOpen]);
 
   useEffect(() => {
     if (!ready || !desktop || phase === "closed" || restoreVisual !== null) return;
@@ -197,7 +317,7 @@ export function GamesExperience() {
   }
 
   async function toggle() {
-    if (!ready || !desktop || restoreVisual !== null) return;
+    if (!ready || !desktop || restoreVisual !== null || presenceRef.current !== "present") return;
     const request = ++toggleRequestRef.current;
     try { await gameShellRef.current?.ensureReady(); }
     catch { return; }
@@ -251,7 +371,7 @@ export function GamesExperience() {
         enterPhase("returning");
         await waitForReturnThenReveal(
           () => scrollToElement(entryAnchorRef.current, "end", Boolean(reducedMotion), signal),
-          () => revealMascot(entryRef.current, Boolean(reducedMotion), signal)
+          () => revealMascot(entryRef.current, Boolean(reducedMotion), signal, 2000)
         );
         enterPhase("closed");
       }
@@ -285,12 +405,12 @@ export function GamesExperience() {
   }
 
   return (
-    <div ref={experienceRef} className={styles.experience} data-games-experience="" data-ready={ready} data-open={session.isOpen} data-phase={phase} data-restore-visual={restoreVisual ?? "none"}>
+    <div ref={experienceRef} className={styles.experience} data-games-experience={routeActive ? "" : undefined} data-route-active={routeActive} data-presence={presence} data-ready={ready} data-open={session.isOpen} data-phase={phase} data-restore-visual={restoreVisual ?? "none"}>
       <div className={styles.revealSpace} aria-hidden="true" />
-      <div ref={panelRef} id="home-game-frame" className={styles.panel} inert={!ready || phase !== "open" || !desktop || restoreVisual !== null} aria-hidden={!ready || phase === "closed" || phase === "scrolling" || phase === "returning" || phase === "closing" || !desktop || restoreVisual !== null}>
+      <div ref={panelRef} id="home-game-frame" className={styles.panel} inert={!ready || phase !== "open" || !desktop || restoreVisual !== null || presence !== "present"} aria-hidden={!ready || phase === "closed" || phase === "scrolling" || phase === "returning" || phase === "closing" || !desktop || restoreVisual !== null || presence !== "present"}>
         <div className={styles.panelClip}>
           <div className={styles.panelContent}>
-            <DeferredGameModeShell ref={gameShellRef} session={session} active={ready && desktop && phase === "open" && restoreVisual === null} resetWhenHidden={!desktop || phase === "closed" || phase === "returning"} onProgress={updateProgress} onResult={handleResult} onGameChange={(currentGameId) => {
+            <DeferredGameModeShell ref={gameShellRef} session={session} active={ready && desktop && phase === "open" && restoreVisual === null && presence === "present"} resetWhenHidden={!desktop || phase === "closed" || phase === "returning"} onProgress={updateProgress} onResult={handleResult} onGameChange={(currentGameId) => {
               setSession((previous) => ({ ...previous, currentGameId }));
               setMascotMessage({ id: `default-${++messageSequenceRef.current}`, ...DEFAULT_MESSAGE });
             }} />
@@ -305,7 +425,7 @@ export function GamesExperience() {
         instantFirstEnter={restoreVisual !== null}
       />
       <div ref={entryAnchorRef} className={styles.entryAnchor}>
-        <button ref={entryRef} type="button" className={styles.entry} data-mascot-open={mascotOpen} onClick={toggle} onPointerEnter={() => { setMascotHovered(true); void gameShellRef.current?.ensureReady().catch(() => undefined); }} onPointerLeave={() => setMascotHovered(false)} onPointerDown={() => setMascotFocused(false)} onFocus={(event) => { setMascotFocused(event.currentTarget.matches(":focus-visible")); void gameShellRef.current?.ensureReady().catch(() => undefined); }} onBlur={() => setMascotFocused(false)} aria-disabled={restoreVisual !== null} aria-expanded={session.isOpen} aria-controls="home-game-frame" aria-label={session.isOpen ? "Закрыть игры" : "Открыть игры"}>
+        <button ref={entryRef} type="button" className={styles.entry} data-mascot-open={mascotOpen} onClick={toggle} onPointerEnter={() => { setMascotHovered(true); void gameShellRef.current?.ensureReady().catch(() => undefined); }} onPointerLeave={() => setMascotHovered(false)} onPointerDown={() => setMascotFocused(false)} onFocus={(event) => { setMascotFocused(event.currentTarget.matches(":focus-visible")); void gameShellRef.current?.ensureReady().catch(() => undefined); }} onBlur={() => setMascotFocused(false)} aria-disabled={restoreVisual !== null || presence !== "present"} aria-expanded={session.isOpen} aria-controls="home-game-frame" aria-label={session.isOpen ? "Закрыть игры" : "Открыть игры"}>
           <Image className={styles.defaultImage} src="/media/games/games-default.png" width={125} height={72} alt="" loading="eager" unoptimized />
           <Image className={`${styles.hoverImage} ${styles.openHoverImage}`} data-mascot-hover="" src="/media/games/games-hover.png" width={125} height={72} alt="" loading="eager" unoptimized />
           <Image className={`${styles.hoverImage} ${styles.closeHoverImage}`} data-mascot-hover="" src="/media/games/games-hover-exit.png" width={125} height={72} alt="" loading="eager" unoptimized />
@@ -313,6 +433,17 @@ export function GamesExperience() {
       </div>
     </div>
   );
+}
+
+// Layout offsets exclude the case list's reveal and hover transforms.
+function layoutTop(element: HTMLElement) {
+  let top = 0;
+  let current: HTMLElement | null = element;
+  while (current) {
+    top += current.offsetTop;
+    current = current.offsetParent as HTMLElement | null;
+  }
+  return top;
 }
 
 function positionGameFrame(panel: HTMLElement | null, message: HTMLElement | null, frame: HTMLElement | null) {

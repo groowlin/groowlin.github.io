@@ -72,6 +72,7 @@ export default async function RootLayout({
     "to-profile": profileTopCard,
     "to-home": homeTopCard
   } satisfies Record<TopCardVariant, TopCardContent>;
+  const GamesExperience = gamesEnabled ? (await import("@/components/games/GamesExperienceEntry")).GamesExperienceEntry : null;
 
   return (
     <html lang="ru" className={inter.variable} suppressHydrationWarning>
@@ -83,6 +84,7 @@ export default async function RootLayout({
         <NavigationLifecycleProvider>
           <PersistentSiteFrame topCards={topCards} workSlugs={workSlugs}>
             {children}
+            {GamesExperience && <GamesExperience />}
           </PersistentSiteFrame>
         </NavigationLifecycleProvider>
       </body>

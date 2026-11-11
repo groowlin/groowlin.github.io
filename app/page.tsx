@@ -100,15 +100,12 @@ export default async function HomePage() {
   const [homeConfig, entries] = await Promise.all([getHomeShowcaseConfigContent(), getHomeWorkEntries()]);
   const tabs = buildHomeShowcaseTabs(homeConfig.tabs, entries, homeConfig.itemStickers, homeConfig.gameItems, homeConfig.plannedItems);
 
-  const GamesExperience = gamesEnabled ? (await import("@/components/games/GamesExperienceEntry")).GamesExperienceEntry : null;
-
   return (
     <>
       <SiteShell>
         <PageGoalTracker goal="view_home" />
         <HomeShowcase title={homeConfig.title} tabs={tabs} />
       </SiteShell>
-      {GamesExperience && <GamesExperience />}
     </>
   );
 }

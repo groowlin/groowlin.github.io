@@ -4,6 +4,7 @@ export type TaskId = "BUILD_CORE" | "BUILD_MVP" | "RELEASE_FIRE" | "AUTOMATE" | 
 export type CrisisId = "CUT_COSTS" | "UNHAPPY_CUSTOMERS" | "RELEASE_TODAY";
 export type MetricId = "speed" | "quality" | "budget";
 export type MetricZone = "low" | "normal" | "high";
+export type MetricModifier = Record<MetricId, number>;
 
 export const ROLE_CONFIG: Record<RoleId, { id: RoleId; label: string; contourColor: string }> = {
   ANALYTICS: { id: "ANALYTICS", label: "Аналитика", contourColor: "#87b895" }, DESIGN: { id: "DESIGN", label: "Дизайн", contourColor: "#e2c66f" },
@@ -23,23 +24,23 @@ export const METRIC_ZONE_CONFIG = {
   budget: [{ id: "low", min: 0, max: 44, label: "Критично" }, { id: "normal", min: 45, max: 69, label: "Стабильно" }, { id: "high", min: 70, max: 100, label: "Запас" }],
 } as const satisfies Record<MetricId, readonly { id: MetricZone; min: number; max: number; label: string }[]>;
 export type BubbleKind = "normal" | "think" | "robot" | "shout" | "whisper";
-export type TaskConfiguration = { id: TaskId; title: string; popup: string; bubble: BubbleKind; warning: "!" | "!!" | "!!!"; spawnRobots: number; staffRequirements?: Partial<Record<ZoneId, number>>; metricRequirements?: Partial<Record<MetricId, MetricZone>>; effectiveAiCount?: number; effectiveAiZones?: ZoneId[] };
+export type TaskConfiguration = { id: TaskId; title: string; popup: string; bubble: BubbleKind; warning: "!" | "!!" | "!!!"; spawnRobots: number; modifier: MetricModifier };
 export const TASK_CONFIG: readonly TaskConfiguration[] = [
-  { id: "BUILD_CORE", title: "Собери команду", popup: "Соберите базовую команду", bubble: "normal", warning: "!", spawnRobots: 0, staffRequirements: { ANALYTICS: 1, DESIGN: 1, DEVELOPMENT: 1 } },
-  { id: "BUILD_MVP", title: "Собрать MVP", popup: "Нужно собрать рабочий MVP", bubble: "think", warning: "!", spawnRobots: 0, staffRequirements: { QA: 1 }, metricRequirements: { speed: "normal", quality: "normal" } },
-  { id: "RELEASE_FIRE", title: "Релиз горит", popup: "Релиз горит — нужно ускориться", bubble: "shout", warning: "!!", spawnRobots: 0, staffRequirements: { DEVELOPMENT: 2 }, metricRequirements: { speed: "high", budget: "normal" } },
-  { id: "AUTOMATE", title: "Автоматизировать процессы", popup: "ИИ ускоряет отдел только рядом с сотрудником", bubble: "robot", warning: "!", spawnRobots: 2, metricRequirements: { speed: "high", quality: "normal", budget: "normal" }, effectiveAiCount: 2 },
-  { id: "CUSTOMER_COMPLAINTS", title: "Клиенты жалуются", popup: "Клиенты недовольны — верните качество", bubble: "shout", warning: "!!", spawnRobots: 0, metricRequirements: { quality: "high", speed: "normal", budget: "normal" }, effectiveAiZones: ["QA"] },
-  { id: "FEATURE_TOMORROW", title: "Фичу нужно завтра", popup: "Нужно быстро собрать компактную команду", bubble: "shout", warning: "!!", spawnRobots: 0, metricRequirements: { speed: "high", quality: "normal", budget: "normal" }, effectiveAiZones: ["DESIGN", "DEVELOPMENT"] },
+  { id: "BUILD_CORE", title: "Соберите костяк", popup: "Сделайте три индикатора зелёными", bubble: "normal", warning: "!", spawnRobots: 0, modifier: { speed: 24, quality: 50, budget: 9 } },
+  { id: "BUILD_MVP", title: "MVP нужен вчера", popup: "Сделайте три индикатора зелёными", bubble: "think", warning: "!", spawnRobots: 0, modifier: { speed: 17, quality: 5, budget: 22 } },
+  { id: "RELEASE_FIRE", title: "Релиз уже горит", popup: "Сделайте три индикатора зелёными", bubble: "shout", warning: "!!", spawnRobots: 0, modifier: { speed: 0, quality: 0, budget: 35 } },
+  { id: "AUTOMATE", title: "Внедрение AI", popup: "Сделайте три индикатора зелёными", bubble: "robot", warning: "!", spawnRobots: 2, modifier: { speed: -20, quality: 5, budget: 26 } },
+  { id: "CUSTOMER_COMPLAINTS", title: "Клиенты всё заметили", popup: "Сделайте три индикатора зелёными", bubble: "shout", warning: "!!", spawnRobots: 0, modifier: { speed: -10, quality: 0, budget: 26 } },
+  { id: "FEATURE_TOMORROW", title: "Автоматизация не помогла", popup: "Сделайте три индикатора зелёными", bubble: "shout", warning: "!!", spawnRobots: 0, modifier: { speed: -30, quality: 0, budget: 26 } },
 ];
-export type CrisisConfiguration = { id: CrisisId; title: string; popup: string; bubble: BubbleKind; warning: "!" | "!!" | "!!!"; metricRequirements: Partial<Record<MetricId, MetricZone>>; staffRequirements?: Partial<Record<ZoneId, number>>; effectiveAiCount?: number; effectiveAiZones?: ZoneId[] };
+export type CrisisConfiguration = { id: CrisisId; title: string; popup: string; bubble: BubbleKind; warning: "!" | "!!" | "!!!"; modifier: MetricModifier };
 export const CRISIS_CONFIG: readonly CrisisConfiguration[] = [
-  { id: "CUT_COSTS", title: "Сократите расходы", popup: "Сократите расходы", bubble: "shout", warning: "!!", metricRequirements: { budget: "high", speed: "normal" } },
-  { id: "UNHAPPY_CUSTOMERS", title: "Клиенты недовольны", popup: "Клиенты снова жалуются", bubble: "shout", warning: "!!", metricRequirements: { quality: "high", budget: "normal" } },
-  { id: "RELEASE_TODAY", title: "Релиз сегодня", popup: "Релиз сегодня — ускоряйтесь", bubble: "shout", warning: "!!!", metricRequirements: { speed: "high", budget: "high" } },
+  { id: "CUT_COSTS", title: "Деньги закончились", popup: "Сделайте три индикатора зелёными", bubble: "shout", warning: "!!", modifier: { speed: 0, quality: 25, budget: 13 } },
+  { id: "UNHAPPY_CUSTOMERS", title: "Отзывы подъехали", popup: "Сделайте три индикатора зелёными", bubble: "shout", warning: "!!", modifier: { speed: -30, quality: 0, budget: 26 } },
+  { id: "RELEASE_TODAY", title: "Релиз был вчера", popup: "Сделайте три индикатора зелёными", bubble: "shout", warning: "!!!", modifier: { speed: -30, quality: -25, budget: 39 } },
 ];
 export const FINAL_PHASE_CONFIG = { title: "Финальный кризис", phases: CRISIS_CONFIG } as const;
-export const TRANSITION_CONFIG = { normalHold: 1, crisisHold: 0.7, crisisTimer: 5, success: 0.5, crisisResult: 0.5 } as const;
+export const TRANSITION_CONFIG = { normalHold: 1, crisisHold: 0.7, crisisTimer: 5, success: 0.5, crisisResult: 0.5, modifierDuration: 2 } as const;
 export const AI_CONFIG = { pushInterval: 6, firstPushMin: 1.9, firstPushMax: 3.9, kickWindupDuration: 0.22, kickStrikeDuration: 0.1, kickRecoveryDuration: 0.18, pushStrengthToMarket: 1, verticalImpulse: 380, flightPlanarSpeed: 220, minimumFlightDuration: 0.65, bodyWindupAngle: 0.38, bodyStrikeAngle: 0.48, legWindupAngle: 0.4, legStrikeAngle: 1.1 } as const;
 export const TRAIL_CONFIG = { pointHistory: 12, historyDuration: 0.2, fadeDuration: 0.12, minVelocity: 100, minDropHeight: 56, opacity: 0.12, strokeWidth: 3.2 } as const;
 export const LANDING_EFFECT_CONFIG = { lineLength: 16, centerGap: 40, duration: 0.12, opacity: 0.4, strokeWidth: 1.6 } as const;

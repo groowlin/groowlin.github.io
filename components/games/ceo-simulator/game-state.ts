@@ -1,7 +1,7 @@
 import { type CharacterBounds, type CharacterPoint, type CharacterWorkArea } from "../character-controller";
-import { FINAL_PHASE_CONFIG, GAME_CONFIG, HINT_CONFIG } from "./config";
+import { FINAL_PHASE_CONFIG, GAME_CONFIG, HINT_CONFIG, type MetricModifier } from "./config";
 import { createCeoRuntimeTuning, type CeoRuntimeTuning } from "./runtime-tuning";
-import { createDirectives, evaluateRequirements, evaluateStaffRequirements, type DepartmentProgress, type DirectiveId, type RequirementProgress } from "./directives";
+import { createDirectives, evaluateRequirements, type DirectiveId, type RequirementProgress } from "./directives";
 import { createHumans, createRobots, emptyPushCycle, isEntityActive, type GameEntity, type RobotEntity } from "./entities";
 import { calculateIncome, calculateMetrics, type GameMetrics } from "./metrics";
 import { areaCenter, createPlane, createZones, isInsideArea, rebuildZoneMembership, workAreaFor, worldToScreen, zoneAtPoint, type DepartmentZone, type FieldLayout, type WorldPlane } from "./zones";
@@ -27,7 +27,6 @@ export class CeoGame {
   activeDirectiveIndex = 0;
   completedDirectiveIds: DirectiveId[] = [];
   requirements: RequirementProgress[] = [];
-  departmentProgress: DepartmentProgress[] = [];
   phase: GamePhase = "NORMAL_TASK";
   finalPhase = { elapsed: 0, phaseIndex: 0, timer: 0, successes: 0, results: [] as boolean[] };
   presentationState: PresentationState = "PLAYING";
@@ -38,6 +37,11 @@ export class CeoGame {
   report: TransformationReport | null = null;
   hint: string | null = null;
   elapsed = 0;
+  modifier: MetricModifier = { ...GAME_CONFIG.directives[0].modifier };
+  private modifierFrom: MetricModifier = { ...GAME_CONFIG.directives[0].modifier };
+  private modifierTarget: MetricModifier = { ...GAME_CONFIG.directives[0].modifier };
+  private modifierElapsed = 0;
+  private modifierTransitioning = false;
   private scenarioVisibleUntil = 0;
   private activatedDirectiveIds = new Set<DirectiveId>();
   private randomState: number = GAME_CONFIG.seed;
@@ -52,12 +56,13 @@ export class CeoGame {
     this.zones = createZones();
     this.entities = createHumans(bounds, this.getTuning);
     for (const entity of this.entities) this.configureEntity(entity, true);
-    this.metrics = calculateMetrics(this.entities, this.getTuning().balance);
-    this.activateDirective();
+    this.metrics = calculateMetrics(this.entities, this.getTuning().balance, this.modifier);
+    this.activateDirective(true);
   }
   get finished() { return this.phase === "FINISHED"; }
   get interactive() { return !this.finished && this.presentationState === "PLAYING"; }
-  get crisisTimeRemaining() { return this.phase === "FINAL_PHASE" && this.interactive ? Math.max(0, this.getTuning().transition.crisisTimer - this.finalPhase.timer) : null; }
+  get modifierSettled() { return !this.modifierTransitioning; }
+  get crisisTimeRemaining() { return this.phase === "FINAL_PHASE" && this.interactive && this.modifierSettled ? Math.max(0, this.getTuning().transition.crisisTimer - this.finalPhase.timer) : null; }
   get contextualPopup() {
     if (this.presentationState === "TASK_SUCCESS") return { text: "✓ Выполнено", bubble: "normal" as const, warning: "!" as const };
     if (this.presentationState === "CRISIS_RESULT") return { text: this.lastCrisisResult ? "✓ Выполнено" : "✕ Не выполнено", bubble: this.lastCrisisResult ? "normal" as const : "shout" as const, warning: this.lastCrisisResult ? "!" as const : "!!" as const };
@@ -89,16 +94,15 @@ export class CeoGame {
   }
   private updateComposition() {
     rebuildZoneMembership(this.zones, this.entities);
-    this.metrics = calculateMetrics(this.entities, this.getTuning().balance);
+    this.metrics = calculateMetrics(this.entities, this.getTuning().balance, this.modifier);
     const directive = this.currentDirective;
     this.requirements = evaluateRequirements(directive, this.metrics, this.getTuning().thresholds);
-    this.departmentProgress = this.phase === "NORMAL_TASK" ? evaluateStaffRequirements(this.directives[this.activeDirectiveIndex], this.zones) : [];
     for (const entity of this.entities) {
       if (entity.type === "human" && isEntityActive(entity)) entity.displacedAt = null;
     }
     this.updateHint();
   }
-  private activateDirective() {
+  private activateDirective(immediate = false) {
     const directive = this.directives[this.activeDirectiveIndex];
     if (!this.activatedDirectiveIds.has(directive.id)) {
       this.activatedDirectiveIds.add(directive.id);
@@ -109,8 +113,29 @@ export class CeoGame {
         this.entities.push(...robots);
       }
     }
+    this.beginModifierTransition(directive.modifier, immediate);
     this.scenarioVisibleUntil = this.elapsed + 3;
     this.updateComposition();
+  }
+  private beginModifierTransition(target: MetricModifier, immediate: boolean) {
+    this.modifierFrom = { ...this.modifier };
+    this.modifierTarget = { ...target };
+    this.modifierElapsed = 0;
+    this.modifierTransitioning = !immediate && this.getTuning().transition.modifierDuration > 0;
+    if (!this.modifierTransitioning) this.modifier = { ...target };
+  }
+  private finishModifierTransition() {
+    this.modifier = { ...this.modifierTarget };
+    this.modifierElapsed = this.getTuning().transition.modifierDuration;
+    this.modifierTransitioning = false;
+  }
+  private updateModifier(seconds: number) {
+    if (!this.modifierTransitioning) return;
+    const duration = this.getTuning().transition.modifierDuration;
+    this.modifierElapsed = Math.min(duration, this.modifierElapsed + seconds);
+    const progress = duration > 0 ? this.modifierElapsed / duration : 1;
+    for (const metric of ["speed", "quality", "budget"] as const) this.modifier[metric] = this.modifierFrom[metric] + (this.modifierTarget[metric] - this.modifierFrom[metric]) * progress;
+    if (progress >= 1) this.finishModifierTransition();
   }
   resize(bounds: CharacterBounds, layout: FieldLayout) {
     this.bounds = bounds; this.layout = layout;
@@ -175,20 +200,25 @@ export class CeoGame {
     this.updateComposition();
     return impacted;
   }
-  advance(seconds: number) {
+  advance(seconds: number, reducedMotion = false) {
     if (this.finished || !Number.isFinite(seconds) || seconds <= 0) return;
+    if (reducedMotion && this.modifierTransitioning) { this.finishModifierTransition(); this.updateComposition(); }
     let remaining = seconds;
     while (remaining > 1e-9 && !this.finished) {
-      const slice = Math.min(remaining, 0.05, this.interactive ? Number.POSITIVE_INFINITY : Math.max(this.presentationRemaining, 1e-9));
+      const modifierRemaining = this.modifierTransitioning ? Math.max(1e-9, this.getTuning().transition.modifierDuration - this.modifierElapsed) : Number.POSITIVE_INFINITY;
+      const slice = Math.min(remaining, 0.05, this.interactive ? modifierRemaining : Math.max(this.presentationRemaining, 1e-9));
       this.elapsed += slice;
+      const wasModifierTransitioning = this.modifierTransitioning;
       if (this.interactive) {
+        this.updateModifier(slice);
         this.updateAI(slice);
-        if (this.phase === "FINAL_PHASE") this.sampleFinal(slice);
+        if (this.phase === "FINAL_PHASE" && !wasModifierTransitioning) this.sampleFinal(slice);
       }
       this.updateComposition();
       remaining -= slice;
-      if (!this.interactive) { this.presentationRemaining -= slice; if (this.presentationRemaining <= 1e-9) this.advancePresentation(); continue; }
-      const conditions = [...this.departmentProgress, ...this.requirements];
+      if (!this.interactive) { this.presentationRemaining -= slice; if (this.presentationRemaining <= 1e-9) this.advancePresentation(reducedMotion); continue; }
+      if (wasModifierTransitioning) { this.holdProgress = 0; continue; }
+      const conditions = this.requirements;
       const met = conditions.length > 0 && conditions.every((requirement) => requirement.met);
       this.holdProgress = met ? this.holdProgress + slice : 0;
       if (this.phase === "NORMAL_TASK") {
@@ -201,14 +231,14 @@ export class CeoGame {
     }
     if (!this.finished) this.updateComposition();
   }
-  private advancePresentation() {
+  private advancePresentation(reducedMotion: boolean) {
     if (this.presentationState === "TASK_SUCCESS") {
-      if (this.activeDirectiveIndex < this.directives.length - 1) { this.activeDirectiveIndex += 1; this.activateDirective(); }
-      else { this.phase = "FINAL_PHASE"; this.finalPhase.phaseIndex = 0; this.scenarioVisibleUntil = this.elapsed + 3; this.updateComposition(); }
+      if (this.activeDirectiveIndex < this.directives.length - 1) { this.activeDirectiveIndex += 1; this.activateDirective(reducedMotion); }
+      else { this.phase = "FINAL_PHASE"; this.finalPhase.phaseIndex = 0; this.scenarioVisibleUntil = this.elapsed + 3; this.beginModifierTransition(this.currentDirective.modifier, reducedMotion); this.updateComposition(); }
       this.presentationState = "PLAYING"; this.presentationRemaining = 0; this.holdProgress = 0; if (this.phase === "FINAL_PHASE") this.finalPhase.timer = 0;
     } else if (this.presentationState === "CRISIS_RESULT") {
       if (this.finalPhase.phaseIndex >= FINAL_PHASE_CONFIG.phases.length - 1) this.finish();
-      else { this.finalPhase.phaseIndex += 1; this.finalPhase.timer = 0; this.holdProgress = 0; this.lastCrisisResult = null; this.scenarioVisibleUntil = this.elapsed + 3; this.updateComposition(); this.presentationState = "PLAYING"; this.presentationRemaining = 0; }
+      else { this.finalPhase.phaseIndex += 1; this.finalPhase.timer = 0; this.holdProgress = 0; this.lastCrisisResult = null; this.scenarioVisibleUntil = this.elapsed + 3; this.beginModifierTransition(this.currentDirective.modifier, reducedMotion); this.updateComposition(); this.presentationState = "PLAYING"; this.presentationRemaining = 0; }
     }
   }
   private completeTask() { const task = this.directives[this.activeDirectiveIndex]; task.completed = true; this.completedDirectiveIds.push(task.id); this.holdProgress = 0; this.presentationState = "TASK_SUCCESS"; this.presentationRemaining = this.getTuning().transition.success; }
