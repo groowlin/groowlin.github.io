@@ -45,8 +45,13 @@ interface AnimatedTopCardWheelProps extends AnimatedTopCardProps {
   shouldRevealInitially: boolean;
   hoverStageProps: Pick<HTMLAttributes<HTMLDivElement>, "onClickCapture" | "onPointerEnter" | "onPointerLeave" | "onFocusCapture"> & {
     "data-avatar-hover-dismissed": boolean;
+    "data-avatar-session-preview": boolean;
+    "data-avatar-session-owner": boolean;
   };
 }
+
+let avatarSessionPreviewConsumed = false;
+const AVATAR_SESSION_PREVIEW_KEY = "portfolio-mobile-avatar-preview";
 
 interface TopCardWheelLayerProps {
   className?: string;
@@ -492,7 +497,53 @@ export function AnimatedTopCard({ className, topCards, workSlugs, forceInitialRe
   const committedCard = fixedCard ?? (persistentCaseAvatar ? topCards["to-profile"] : aboutCard);
   const committedIdentity = getCardIdentity(fixedCard || persistentCaseAvatar ? "/" : routeKey, committedCard);
   const [hoverDismissed, setHoverDismissed] = useState(false);
+  const [sessionPreview, setSessionPreview] = useState(false);
   const previousVariantRef = useRef(committedCard.variant);
+
+  useLayoutEffect(() => {
+    setSessionPreview(false);
+    if (!keepWorkAvatar || fixedCard || normalizePathname(routeKey) !== "/") return;
+    const mobile = window.matchMedia("(max-width: 767px)");
+    let frame = 0;
+    let timer = 0;
+    const consumed = () => {
+      try { return avatarSessionPreviewConsumed || sessionStorage.getItem(AVATAR_SESSION_PREVIEW_KEY) === "true"; }
+      catch { return avatarSessionPreviewConsumed; }
+    };
+    const check = () => {
+      frame = 0;
+      if (!mobile.matches || consumed() || document.hidden) return;
+      if (document.documentElement.dataset.scrollRestoration === "pending") return;
+      const stage = document.querySelector<HTMLElement>('[data-avatar-session-owner="true"]');
+      if (!stage) return;
+      const bounds = stage.getBoundingClientRect();
+      const style = getComputedStyle(stage);
+      if (bounds.bottom <= 0 || bounds.top >= window.innerHeight || style.visibility !== "visible" || style.display === "none") return;
+      const mover = stage.closest<HTMLElement>("[data-avatar-dock-busy]");
+      if (stage.dataset.avatarMotionBusy === "true" || mover?.dataset.avatarDockBusy === "true" || mover?.dataset.avatarBrowserFadeBusy === "true") {
+        frame = requestAnimationFrame(check);
+        return;
+      }
+      avatarSessionPreviewConsumed = true;
+      try { sessionStorage.setItem(AVATAR_SESSION_PREVIEW_KEY, "true"); } catch { /* The in-memory session flag remains available. */ }
+      setSessionPreview(true);
+      timer = window.setTimeout(() => setSessionPreview(false), 1000);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(check); };
+    schedule();
+    mobile.addEventListener("change", schedule);
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("app:scroll-restored", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      mobile.removeEventListener("change", schedule);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("app:scroll-restored", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [routeKey, keepWorkAvatar, fixedCard]);
 
   useLayoutEffect(() => {
     const previousVariant = previousVariantRef.current;
@@ -504,6 +555,8 @@ export function AnimatedTopCard({ className, topCards, workSlugs, forceInitialRe
 
   const hoverStageProps: AnimatedTopCardWheelProps["hoverStageProps"] = {
     "data-avatar-hover-dismissed": hoverDismissed,
+    "data-avatar-session-preview": sessionPreview,
+    "data-avatar-session-owner": Boolean(keepWorkAvatar && !fixedCard),
     onClickCapture: (event) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       setHoverDismissed(true);

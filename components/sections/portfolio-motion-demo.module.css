@@ -23,6 +23,8 @@
   place-items: center;
 }
 
+.sceneCanvas { display: contents; }
+
 .scene {
   grid-area: 1 / 1;
   display: grid;
@@ -84,8 +86,26 @@
 }
 
 @media (max-width: 767px) {
+  .root {
+    width: calc(100% + var(--layout-mobile-page-gutter) * 2);
+    margin-inline: calc(-1 * var(--layout-mobile-page-gutter));
+    border-radius: var(--layout-mobile-media-radius);
+  }
+
   .sceneViewport {
     padding: var(--space-lg);
+    grid-template-columns: minmax(0, 1fr);
+    height: calc((var(--layout-preview-size) - var(--space-4xl) - var(--space-2xl)) * var(--demo-mobile-scale, 1) + var(--space-lg) * 2);
+  }
+
+  .sceneCanvas {
+    display: grid;
+    place-items: center;
+    width: var(--layout-preview-size);
+    height: calc(var(--layout-preview-size) - var(--space-4xl) - var(--space-2xl));
+    transform: scale(var(--demo-mobile-scale, 1));
+    transform-origin: center;
+    min-width: 0;
   }
 
   .root .caseGlass,

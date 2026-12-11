@@ -921,14 +921,18 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
     const tabsNode = tabsRef.current;
     if (!viewport || !tabsNode) return;
     const syncSwipeArea = () => {
+      const bounds = viewport.getBoundingClientRect();
+      const contentEnd = viewport.closest("main")?.querySelector<HTMLElement>("[data-page-content-end]");
+      const trailingGap = contentEnd ? Math.max(0, contentEnd.getBoundingClientRect().bottom - bounds.bottom) : 0;
       viewport.style.setProperty(
         "--home-swipe-min-height",
-        `${Math.max(0, window.innerHeight - viewport.getBoundingClientRect().top)}px`
+        `${Math.max(0, window.innerHeight - bounds.top - window.scrollY - trailingGap)}px`
       );
     };
     syncSwipeArea();
     const observer = new ResizeObserver(syncSwipeArea);
     observer.observe(tabsNode);
+    observer.observe(viewport);
     window.addEventListener("resize", syncSwipeArea);
     return () => {
       observer.disconnect();

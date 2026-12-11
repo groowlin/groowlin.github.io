@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { MediaPlaceholderView } from "@/components/media/MediaPlaceholder";
 import { getHomeShowcaseConfigContent } from "@/lib/content/site.server";
-import { getHomeWorkEntries } from "@/lib/content/work.server";
+import { getHomeWorkEntries, getWorkFirstImage } from "@/lib/content/work.server";
 import { HOME_METRIC_LABELS } from "@/lib/content/work-metric-labels";
 import previewStyles from "@/components/home/home-showcase.module.css";
 import readingStyles from "@/components/sections/work-short-summary-toggle.module.css";
@@ -23,6 +23,10 @@ export async function WorkNextCase({ slug }: { slug: string }) {
   if (!next || next.href === `/work/${slug}`) return null;
 
   const nextSlug = next.href.slice("/work/".length);
+  const mobilePreview = await getWorkFirstImage(nextSlug) ?? next.preview;
+  const mobileRatio = mobilePreview.intrinsicWidth && mobilePreview.intrinsicHeight
+    ? `${mobilePreview.intrinsicWidth} / ${mobilePreview.intrinsicHeight}`
+    : mobilePreview.aspectRatio ?? next.preview.aspectRatio;
   const metrics = HOME_METRIC_LABELS[nextSlug] ?? [];
   const [width, height] = next.preview.aspectRatio.split("/").map(Number);
   const portrait = (next.preview.intrinsicWidth && next.preview.intrinsicHeight)
@@ -35,8 +39,13 @@ export async function WorkNextCase({ slug }: { slug: string }) {
       <Link data-page-reveal="" href={next.href} className={[styles.card, portrait && styles.portraitCard].filter(Boolean).join(" ")} aria-label={`Читать следующий кейс: ${next.previewTitle ?? next.label}`}>
       <div className={[styles.preview, portrait && styles.portrait].filter(Boolean).join(" ")}>
         {next.preview.src ? (
-          <div className={styles.mediaFrame}>
+          <div className={[styles.mediaFrame, styles.desktopMedia].join(" ")}>
             <MediaPlaceholderView media={next.preview} variant="homePreview" frame="square" fit="contain" className={previewStyles.previewCard} />
+          </div>
+        ) : null}
+        {mobilePreview.src ? (
+          <div className={[styles.mediaFrame, styles.mobileMedia].join(" ")} style={{ aspectRatio: mobileRatio }}>
+            <MediaPlaceholderView media={mobilePreview} variant="work" frame="intrinsic" fit="fill" showCaption={false} className={previewStyles.previewCard} />
           </div>
         ) : null}
         <div className={styles.caption}>

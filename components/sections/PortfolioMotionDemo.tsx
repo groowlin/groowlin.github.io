@@ -23,6 +23,21 @@ export function PortfolioMotionDemo() {
   const [Runtime, setRuntime] = useState<ComponentType<DemoRuntimeProps> | null>(null);
 
   useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const sync = () => {
+      const css = getComputedStyle(root);
+      const canvasWidth = parseFloat(css.getPropertyValue("--layout-preview-size"));
+      const inset = parseFloat(css.getPropertyValue("--space-lg"));
+      root.style.setProperty("--demo-mobile-scale", String(Math.min(1, Math.max(0, (root.clientWidth - inset * 2) / canvasWidth))));
+    };
+    const observer = new ResizeObserver(sync);
+    observer.observe(root);
+    sync();
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     let pending = false;
     let failed = false;
@@ -76,7 +91,9 @@ export function PortfolioMotionDemo() {
   return (
     <div ref={rootRef} className={[styles.root, frozenTokens.root, demoFont.variable].join(" ")} data-page-reveal="" aria-hidden="true">
       <div className={styles.sceneViewport}>
+        <div className={styles.sceneCanvas}>
         {Runtime ? <Runtime rootRef={rootRef} /> : null}
+        </div>
       </div>
     </div>
   );

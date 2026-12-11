@@ -210,3 +210,12 @@ canonical: "/work/demo-case"
 ```
 
 Renderer-owned индикатор лайтбокса использует существующую группу источника: «Быстрый обзор» для short, «Подробный кейс» для full и изолированного обзора full-media. Это не поле frontmatter и не интерактивный элемент. Визуал чипа, позиционирование без перекрытия controls, mobile и reveal/fade заданы [канонической ДС](../../design-system-spec.md#gallery-fullscreen-overlay-gallerylightbox); lifecycle однократного онбординга определяется той же ДС; отмена до запуска не считается показом.
+
+
+## Мобильная адаптация кейсов и навигации
+
+Расположение метрик, mobile-only превью следующего кейса и ширина карточки следуют [ДС — Mobile case and navigation contract](../../design-system-spec.md#mobile-case-and-navigation-contract). Первое изображение берётся из полного MDX body следующего опубликованного кейса через существующий compiler tree и hydration метаданных; shortSummary и видео исключаются. При отсутствии изображения используется существующий Home preview. Desktop сохраняет прежний preview. Frontmatter, порядок кейсов, тексты и медиа-источники не меняются.
+
+Мобильная карточка следующего кейса выводится до краёв viewport; изображение сохраняет intrinsic ratio и общий радиус media, без внешнего card-padding и нормализации Home preview. Текст и чипы следуют page gutter по [мобильному контракту ДС](../../design-system-spec.md#mobile-case-and-navigation-contract). Desktop-представление не меняется.
+
+Нижнее внутреннее поле мобильной карточки следующего кейса увеличено на один page gutter относительно остальных полей текстовой панели; канонический размер — в мобильном контракте ДС. Desktop не меняется.

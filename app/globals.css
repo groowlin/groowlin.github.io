@@ -309,6 +309,10 @@ samp {
 
 @media (max-width: 767px) {
   :root {
+    --layout-mobile-page-gutter: 20px;
+    --layout-mobile-media-radius: 20px;
+    --layout-mobile-surface-padding-x: var(--layout-mobile-page-gutter);
+    --layout-mobile-content-padding-x: var(--layout-mobile-page-gutter);
     --layout-content-gap: 24px;
     --layout-mobile-main-padding-top: 32px;
     --rhythm-title-block-top: 32px;

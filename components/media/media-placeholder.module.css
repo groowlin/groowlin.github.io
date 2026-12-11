@@ -27,7 +27,7 @@
 }
 
 .contentMediaWrapper {
-  border-radius: var(--home-top-card-padding);
+  border-radius: var(--content-media-radius, var(--home-top-card-padding));
 }
 
 .squareFrame {
@@ -131,7 +131,10 @@
 }
 
 @media (max-width: 767px) {
+  .contentMediaWrapper {
+    border-radius: var(--content-media-radius, var(--layout-mobile-media-radius));
+  }
   .caption {
-    margin-left: var(--layout-mobile-content-inset);
+    margin-inline: var(--layout-mobile-page-gutter);
   }
 }

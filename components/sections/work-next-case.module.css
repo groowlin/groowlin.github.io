@@ -4,6 +4,8 @@
   display: flow-root;
 }
 
+.mobileMedia { display: none; }
+
 .card {
   --next-case-card-padding: 20px;
   position: relative;
@@ -107,8 +109,23 @@
 }
 
 @media (max-width: 767px) {
+  .card,
   .portraitCard {
-    max-width: var(--layout-preview-size);
+    max-width: none;
+    width: calc(100% + var(--layout-mobile-page-gutter) * 2);
+    margin-inline: calc(-1 * var(--layout-mobile-page-gutter));
+    padding: var(--space-0);
+    border-radius: var(--layout-mobile-media-radius);
+  }
+
+  .card::after { opacity: 0.02; }
+  .preview { max-width: none; }
+  .desktopMedia { display: none; }
+  .mobileMedia { display: block; }
+  .mediaFrame {
+    max-width: none;
+    --media-bleed-offset: 0px;
+    --home-radius-preview-media: var(--layout-mobile-media-radius);
   }
 
   .portrait {
@@ -116,10 +133,14 @@
   }
 
   .portrait .mediaFrame {
-    max-width: calc(var(--layout-preview-size) / 2);
+    max-width: none;
   }
 
-  .portrait .caption {
-    padding-bottom: var(--case-detail-after-gap);
+  .caption,
+  .portrait .caption,
+  .preview:not(.portrait) .caption {
+    justify-content: flex-start;
+    padding: var(--layout-mobile-page-gutter);
+    padding-bottom: calc(var(--layout-mobile-page-gutter) * 2);
   }
 }

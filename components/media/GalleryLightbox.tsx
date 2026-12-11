@@ -71,6 +71,27 @@ export function GalleryLightbox({ items, variant = "default", galleryOrigin: _ga
   const mountedRef = useRef(false);
   const [Runtime, setRuntime] = useState<ComponentType<GalleryRuntimeProps> | null>(null);
   const [request, setRequest] = useState<OpenRequest | null>(null);
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const [carouselIndex, setCarouselIndex] = useState(0);
+  const carouselIndexRef = useRef(0);
+  const selectCarouselSlide = (index: number) => {
+    const track = carouselRef.current;
+    if (!track || !window.matchMedia("(max-width: 767px)").matches) return;
+    const selected = Math.max(0, Math.min(items.length - 1, index));
+    track.scrollTo({ left: selected * track.clientWidth, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
+  useEffect(() => {
+    const onResize = () => {
+      const track = carouselRef.current;
+      if (!track || !window.matchMedia("(max-width: 767px)").matches) return;
+      const index = Math.max(0, Math.min(items.length - 1, carouselIndexRef.current));
+      track.scrollLeft = index * track.clientWidth;
+      carouselIndexRef.current = index;
+      setCarouselIndex(index);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [items.length]);
   const [localVisualState, setVisualState] = useState<InlineVisualState>({ activeIndex: null, closingSourceIndex: null, forceDissolve: false, isVideoClosing: false });
   const visualState = galleryScope?.visualState ?? localVisualState;
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
@@ -155,6 +176,18 @@ export function GalleryLightbox({ items, variant = "default", galleryOrigin: _ga
         {...props}
         data-lightbox-gallery=""
         data-lightbox-origin={_galleryOrigin}
+        data-gallery-variant={variant}
+        data-carousel={items.length > 3 ? "true" : undefined}
+        ref={carouselRef}
+        onScroll={(event) => {
+          props.onScroll?.(event);
+          const track = event.currentTarget;
+          if (items.length > 3 && track.clientWidth > 0) {
+            const index = Math.max(0, Math.min(items.length - 1, Math.round(track.scrollLeft / track.clientWidth)));
+            carouselIndexRef.current = index;
+            setCarouselIndex(index);
+          }
+        }}
         className={[styles.gallery, className].filter(Boolean).join(" ")}
         style={
           {
@@ -228,6 +261,15 @@ export function GalleryLightbox({ items, variant = "default", galleryOrigin: _ga
           </div>
         ))}
       </div>
+      {items.length > 3 ? (
+        <div className={styles.carouselIndicators} aria-label="Изображения галереи">
+          {items.map((item, index) => (
+            <button key={`${item.src}-${index}`} type="button" className={styles.carouselIndicator}
+              aria-label={`Изображение ${index + 1}`} aria-current={index === carouselIndex ? "true" : undefined}
+              onClick={() => selectCarouselSlide(index)} />
+          ))}
+        </div>
+      ) : null}
       {Runtime && request ? <Runtime items={items} variant={variant} registrationId={registrationId} triggerRefs={triggerRefs} triggerMediaRefs={triggerMediaRefs} request={request} latestRequestRevision={latestRequestRevision} onVisualStateChange={galleryScope?.setVisualState ?? setVisualState} /> : null}
     </>
   );

@@ -91,6 +91,25 @@
   transition-delay: 0s;
 }
 
+@media (max-width: 767px) {
+  .metrics { justify-content: flex-start; }
+  .metric {
+    cursor: default;
+    --round-button-hover-background: var(--color-gray-100);
+  }
+  .metric:hover .metricVisual { transform: none; }
+  .description {
+    top: calc(100% + var(--space-sm));
+    bottom: auto;
+    max-width: min(var(--page-max-width), calc(100vw - var(--space-lg) * 2));
+  }
+  .metric:hover .description {
+    opacity: 0;
+    visibility: hidden;
+    transform: translate3d(-50%, var(--space-2xs), 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .metricVisual {
     transition: none;

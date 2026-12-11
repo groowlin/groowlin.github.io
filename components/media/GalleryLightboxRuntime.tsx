@@ -354,6 +354,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   );
   const [mobileZoomScale, setMobileZoomScale] = useState(1);
   const [mobileZoomOrigin, setMobileZoomOrigin] = useState({ x: 50, y: 50 });
+  const [mobileZoomPan, setMobileZoomPan] = useState({ x: 0, y: 0 });
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const contextInformerContentRef = useRef<HTMLSpanElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -368,9 +369,11 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   const shouldRestoreFocusRef = useRef(false);
   const scrollPositionRef = useRef<{ x: number; y: number } | null>(null);
   const lightboxTouchStartRef = useRef<{ x: number; y: number; onMedia: boolean } | null>(null);
+  const contextTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressContextClickRef = useRef(false);
   const suppressBackdropClickRef = useRef(false);
   const mobileZoomScaleRef = useRef(1);
-  const pinchGestureRef = useRef<{ distance: number; scale: number } | null>(null);
+  const pinchGestureRef = useRef<{ distance: number; scale: number; x: number; y: number; rect: DOMRect; origin: { x: number; y: number } } | null>(null);
   const lastImageTapRef = useRef<{ at: number; x: number; y: number } | null>(null);
   const controlsTimerRef = useRef<number | null>(null);
   const controlsRevealTimerRef = useRef<number | null>(null);
@@ -526,7 +529,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
           - parseFloat(expandedStyle.paddingTop);
       }
     }
-    const next = { width: rect.width, radius: rect.height / 2, x, y };
+    const next = { width: isMobileViewport ? Math.ceil(rect.width) : rect.width, radius: rect.height / 2, x, y };
     if (previous
       && Math.abs(next.width - previous.width) < 0.25
       && Math.abs(next.radius - previous.radius) < 0.25
@@ -736,8 +739,8 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
 
   const mediaTargetRect = geometry && isMobileViewport && activeModalItem?.kind === "image"
     ? {
-        x: geometry.targetRect.x - geometry.targetRect.width * (mobileZoomOrigin.x / 100) * (mobileZoomScale - 1),
-        y: geometry.targetRect.y - geometry.targetRect.height * (mobileZoomOrigin.y / 100) * (mobileZoomScale - 1),
+        x: geometry.targetRect.x - geometry.targetRect.width * (mobileZoomOrigin.x / 100) * (mobileZoomScale - 1) + mobileZoomPan.x,
+        y: geometry.targetRect.y - geometry.targetRect.height * (mobileZoomOrigin.y / 100) * (mobileZoomScale - 1) + mobileZoomPan.y,
         width: geometry.targetRect.width * mobileZoomScale,
         height: geometry.targetRect.height * mobileZoomScale
       }
@@ -747,6 +750,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
     const nextScale = Math.min(MOBILE_ZOOM_MAX, Math.max(1, scale));
     mobileZoomScaleRef.current = nextScale;
     setMobileZoomScale(nextScale);
+    if (nextScale === 1) setMobileZoomPan({ x: 0, y: 0 });
   }, []);
 
   const updateMobileZoomOrigin = useCallback((clientX: number, clientY: number) => {
@@ -1574,7 +1578,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                 close();
               }}
               onTouchStart={(event) => {
-                if (!isMobileViewport) {
+                if (!isMobileViewport || phase !== "open" || (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, [role="button"], video[controls]'))) {
                   lightboxTouchStartRef.current = null;
                   return;
                 }
@@ -1584,14 +1588,16 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                 if (activeModalItem.kind === "image" && onMedia && event.touches.length === 2) {
                   const firstTouch = event.touches[0];
                   const secondTouch = event.touches[1];
+                  const rect = activeModalMediaRef.current?.getBoundingClientRect();
+                  if (!rect || !rect.width || !rect.height) return;
                   pinchGestureRef.current = {
                     distance: getTouchDistance(firstTouch, secondTouch),
-                    scale: mobileZoomScaleRef.current
+                    scale: mobileZoomScaleRef.current,
+                    x: (firstTouch.clientX + secondTouch.clientX) / 2,
+                    y: (firstTouch.clientY + secondTouch.clientY) / 2,
+                    rect,
+                    origin: mobileZoomOrigin
                   };
-                  updateMobileZoomOrigin(
-                    (firstTouch.clientX + secondTouch.clientX) / 2,
-                    (firstTouch.clientY + secondTouch.clientY) / 2
-                  );
                   suppressBackdropClickRef.current = true;
                   lightboxTouchStartRef.current = null;
                   return;
@@ -1610,8 +1616,25 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                   return;
                 }
                 const distance = getTouchDistance(event.touches[0], event.touches[1]);
-                if (pinch.distance > 0) {
-                  updateMobileZoom(pinch.scale * (distance / pinch.distance));
+                if (pinch.distance > 0 && geometry) {
+                  const scale = Math.min(MOBILE_ZOOM_MAX, Math.max(1, pinch.scale * (distance / pinch.distance)));
+                  const midpoint = {
+                    x: (event.touches[0].clientX + event.touches[1].clientX) / 2,
+                    y: (event.touches[0].clientY + event.touches[1].clientY) / 2
+                  };
+                  const base = geometry.targetRect;
+                  const width = base.width * scale;
+                  const height = base.height * scale;
+                  const bound = (position: number, size: number, viewport: number) => size <= viewport
+                    ? (viewport - size) / 2
+                    : Math.min(0, Math.max(viewport - size, position));
+                  const x = bound(midpoint.x - ((pinch.x - pinch.rect.left) / pinch.rect.width) * width, width, window.innerWidth);
+                  const y = bound(midpoint.y - ((pinch.y - pinch.rect.top) / pinch.rect.height) * height, height, window.innerHeight);
+                  updateMobileZoom(scale);
+                  setMobileZoomPan(scale === 1 ? { x: 0, y: 0 } : {
+                    x: x - (base.x - base.width * (pinch.origin.x / 100) * (scale - 1)),
+                    y: y - (base.y - base.height * (pinch.origin.y / 100) * (scale - 1))
+                  });
                 }
               }}
               onTouchEnd={(event) => {
@@ -1661,6 +1684,22 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                 }
 
                 if (mobileZoomScaleRef.current > 1) {
+                  if (Math.hypot(deltaX, deltaY) >= 12) suppressBackdropClickRef.current = true;
+                  return;
+                }
+                if (Math.abs(deltaY) >= 48 && Math.abs(deltaY) > Math.abs(deltaX)) {
+                  suppressBackdropClickRef.current = true;
+                  if (deltaY > 0) {
+                    if (contextExpanded) {
+                      contextFocusInsideRef.current = false;
+                      setContextExpanded(false);
+                    } else close();
+                  }
+                  else if (caseContext?.action) {
+                    measureContextCompactWidth();
+                    setContextExpanded(true);
+                    showControlsTemporarily();
+                  }
                   return;
                 }
                 if (Math.abs(deltaX) < 48 || Math.abs(deltaX) <= Math.abs(deltaY)) {
@@ -2048,7 +2087,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                   </motion.div>
                 ) : null}
 
-                {partLabel ? (
+                {partLabel && !isMobileViewport ? (
                   <motion.div
                     className={styles.partChipPositioner}
                     style={{ "--part-controls-height": `${partChipControlsHeight}px` } as CSSProperties}
@@ -2130,10 +2169,34 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                       }}
                       onTouchStart={(event) => {
                         lightboxTouchStartRef.current = null;
+                        suppressContextClickRef.current = false;
+                        const touch = event.touches[0];
+                        const onAction = event.target instanceof Element && Boolean(event.target.closest(`.${styles.contextAction}`));
+                        contextTouchStartRef.current = isMobileViewport && contextExpanded && event.touches.length === 1 && touch && !onAction
+                          ? { x: touch.clientX, y: touch.clientY } : null;
                         event.stopPropagation();
                       }}
                       onTouchMove={(event) => event.stopPropagation()}
-                      onTouchEnd={(event) => event.stopPropagation()}
+                      onTouchEnd={(event) => {
+                        event.stopPropagation();
+                        const start = contextTouchStartRef.current;
+                        contextTouchStartRef.current = null;
+                        const touch = event.changedTouches[0];
+                        if (!start || !touch || event.touches.length) return;
+                        const dy = touch.clientY - start.y;
+                        if (dy >= 48 && dy > Math.abs(touch.clientX - start.x)) {
+                          suppressContextClickRef.current = true;
+                          contextFocusInsideRef.current = false;
+                          setContextExpanded(false);
+                        }
+                      }}
+                      onTouchCancel={() => { contextTouchStartRef.current = null; }}
+                      onClickCapture={(event) => {
+                        if (!suppressContextClickRef.current) return;
+                        suppressContextClickRef.current = false;
+                        event.preventDefault();
+                        event.stopPropagation();
+                      }}
                     >
                       {isMobileViewport ? <button
                         type="button"

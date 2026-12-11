@@ -2,12 +2,51 @@ import "server-only";
 
 import path from "node:path";
 import { cache } from "react";
+import { compileMDX } from "next-mdx-remote/rsc";
 import { hydrateHomePreview, hydrateMediaPlaceholder } from "@/lib/content/media-metadata.server";
 import { parseMdxFrontmatter, listMdxFilenames, renderMdx, getContentDir } from "@/lib/content/mdx.server";
 import { workFrontmatterSchema } from "@/lib/content/schemas";
-import type { HomeWorkEntry, WorkCase, WorkFrontmatter } from "@/lib/content/types";
+import type { HomeWorkEntry, MediaPlaceholder, WorkCase, WorkFrontmatter } from "@/lib/content/types";
 
 const WORK_DIR = getContentDir("work");
+
+interface MdxMediaNode {
+  type: string;
+  name?: string;
+  attributes?: { name?: string; value?: unknown }[];
+  children?: MdxMediaNode[];
+}
+
+// Select from the full MDX body through the existing compiler, excluding
+// frontmatter short media, videos, inline stickers and demo internals.
+export const getWorkFirstImage = cache(async (slug: string) => {
+  const frontmatters = await loadAllWorkFrontmatters();
+  if (!frontmatters.some((item) => item.slug === slug && item.status === "published")) return null;
+  const { body } = await parseMdxFrontmatter(path.join(WORK_DIR, `${slug}.mdx`), workFrontmatterSchema);
+  const images: MediaPlaceholder[] = [];
+  function collectFirstImage() {
+    return (tree: MdxMediaNode) => {
+      const visit = (node: MdxMediaNode) => {
+        if (images.length) return;
+        if ((node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") && node.name === "Media") {
+          const value = (name: string) => {
+            const attribute = node.attributes?.find((item) => item.name === name);
+            return typeof attribute?.value === "string" ? attribute.value : undefined;
+          };
+          const kind = value("kind") ?? "image";
+          const src = value("src");
+          if (src && (kind === "image" || kind === "gif")) {
+            images.push({ kind, src, aspectRatio: value("aspectRatio"), caption: value("caption") });
+          }
+        }
+        node.children?.forEach(visit);
+      };
+      visit(tree);
+    };
+  }
+  await compileMDX({ source: body, options: { mdxOptions: { remarkPlugins: [collectFirstImage] } } });
+  return images[0] ? hydrateMediaPlaceholder(images[0]) : null;
+});
 
 async function loadWorkFrontmatterByFilename(filename: string): Promise<{ filename: string; data: WorkFrontmatter }> {
   const filePath = path.join(WORK_DIR, filename);

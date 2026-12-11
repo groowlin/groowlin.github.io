@@ -44,12 +44,40 @@ export function WorkGallery({ fullContent, children }: { fullContent: ReactNode;
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [viewingMedia, setViewingMedia] = useState(false);
+  const [mobile, setMobile] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const focusBeforeOpen = useRef<HTMLElement | null>(null);
   const lastThumbnail = useRef<HTMLElement | null>(null);
   const pendingDestination = useRef<LightboxContext["destination"] | null>(null);
+  const sheetGesture = useRef<{ x: number; y: number; atTop: boolean } | null>(null);
+  const suppressSheetClick = useRef(false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 767px)");
+    const sync = () => setMobile(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+  useLayoutEffect(() => {
+    if (!mounted || !mobile) return;
+    const panel = dialogRef.current?.querySelector<HTMLElement>(`.${styles.overviewPanel}`);
+    const grid = panel?.querySelector<HTMLElement>(`.${styles.overviewGrid}`);
+    const header = panel?.querySelector<HTMLElement>(`.${styles.overviewHeader}`);
+    if (!panel || !grid || !header) return;
+    const measure = () => {
+      // Three square rows have the same total length as three columns,
+      // including their two 2px gaps. The header is additional to +40px.
+      const gap = Number.parseFloat(getComputedStyle(header).marginBottom) || 0;
+      panel.style.setProperty("--overview-min-height", `${grid.clientWidth + header.offsetHeight + gap + 40 + 2}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [mounted, mobile]);
   const closeOverview = useCallback(() => {
     setOpen(false);
   }, []);
@@ -151,14 +179,52 @@ export function WorkGallery({ fullContent, children }: { fullContent: ReactNode;
       <AnimatePresence onExitComplete={() => setMounted(false)}>{open ? <motion.div key="overview"
         initial="hidden" animate="visible" exit="hidden"
         className={[styles.backdrop, styles.overviewBackdrop].join(" ")}
+        onTouchStart={(event) => {
+          suppressSheetClick.current = false;
+          if (!mobile || viewingMedia || event.touches.length !== 1 || (event.target instanceof Element && event.target.closest(`.${styles.overviewMovingClose}`))) {
+            sheetGesture.current = null;
+            return;
+          }
+          const touch = event.touches[0];
+          const panel = dialogRef.current?.querySelector<HTMLElement>(`.${styles.overviewPanel}`);
+          const insidePanel = event.target instanceof Node && Boolean(panel?.contains(event.target));
+          sheetGesture.current = { x: touch.clientX, y: touch.clientY, atTop: !insidePanel || (panel?.scrollTop ?? 0) <= 0 };
+        }}
+        onTouchEnd={(event) => {
+          const start = sheetGesture.current;
+          sheetGesture.current = null;
+          const touch = event.changedTouches[0];
+          if (!start?.atTop || !touch || viewingMedia || event.touches.length) return;
+          const dy = touch.clientY - start.y;
+          if (dy >= 48 && dy > Math.abs(touch.clientX - start.x)) {
+            suppressSheetClick.current = true;
+            closeOverview();
+          }
+        }}
+        onTouchCancel={() => { sheetGesture.current = null; }}
+        onClickCapture={(event) => {
+          if (!suppressSheetClick.current) return;
+          suppressSheetClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onClick={() => { if (!viewingMedia) closeOverview(); }}>
         <motion.div className={styles.overviewBackdropVisual} aria-hidden="true" variants={{ hidden: { opacity: 0 }, visible: { opacity: 1 } }} transition={{ duration: reducedMotion ? 0 : 0.44, ease: [0.22, 1, 0.36, 1] }} />
         <div ref={dialogRef} className={styles.overviewDialog} role="dialog" aria-modal={!viewingMedia}
           aria-labelledby={titleId} inert={viewingMedia}>
-          <motion.div variants={{ hidden: { opacity: 0 }, visible: { opacity: 1 } }} transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }} className={styles.overviewPanel}
+          <motion.div variants={{ hidden: { opacity: mobile ? 1 : 0, y: mobile && !reducedMotion ? "100%" : 0 }, visible: { opacity: 1, y: 0 } }} transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }} className={styles.overviewPanel}
             style={{ "--overview-columns": columns, "--overview-width": `${columns * 200 + Math.max(0, columns - 1) * 2 + 6}px` } as CSSProperties}
             onClick={(event) => event.stopPropagation()}
+            onWheel={(event) => {
+              if (mobile && !viewingMedia && event.currentTarget.scrollTop <= 0 && event.deltaY <= -48) closeOverview();
+            }}
             onClickCapture={(event) => {
+              if (suppressSheetClick.current) {
+                event.preventDefault();
+                event.stopPropagation();
+                suppressSheetClick.current = false;
+                return;
+              }
               const target = event.target instanceof Element ? event.target.closest("button") : null;
               if (target instanceof HTMLElement) lastThumbnail.current = target;
             }}>

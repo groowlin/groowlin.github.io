@@ -540,9 +540,9 @@
 @media (max-width: 767px) {
   .tabs {
     gap: 0;
-    width: 100%;
-    padding-left: calc(var(--layout-mobile-content-inset) - var(--space-xl) / 2);
-    padding-right: var(--layout-mobile-content-inset);
+    width: calc(100% + var(--space-xl) / 2);
+    margin-left: calc(-1 * var(--space-xl) / 2);
+    padding-inline: var(--space-0);
     white-space: nowrap;
   }
 

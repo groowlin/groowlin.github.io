@@ -167,6 +167,15 @@
   --avatar-hover-progress: 0 !important;
 }
 
+@media (max-width: 767px) {
+  :global([data-avatar-session-owner="true"][data-avatar-session-preview="true"]) .avatarHover {
+    --avatar-hover-progress: 1;
+  }
+  :global([data-avatar-session-owner="true"][data-avatar-session-preview="false"]) .avatarHover {
+    --avatar-hover-progress: 0 !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .avatarHover {
     transition: none;

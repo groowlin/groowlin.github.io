@@ -1,12 +1,15 @@
 "use client";
 
 import { animate, easeOut, useMotionValue, useReducedMotion } from "framer-motion";
-import { useLayoutEffect, useRef, type MouseEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { ProgressiveBlur } from "@/components/design-system/ProgressiveBlur";
 import { useNavigationLifecycle } from "./NavigationLifecycleProvider";
 import styles from "@/components/shell/site-shell.module.css";
 
 interface ScrollDockTopCardProps {
   children: React.ReactNode;
+  mobileChildren: React.ReactNode;
   routeKey: string;
   isWorkPage: boolean;
   isAboutPage: boolean;
@@ -21,6 +24,8 @@ const DOCK_OVERSHOOT = PREVIOUS_DOCK_OVERSHOOT * 2;
 const DOCK_SETTLE_ARC_PIXELS = 2;
 const DOCK_TAIL_RETURN_SPEED = 1.5;
 const GALLERY_DELAY_MS = 60;
+const MOBILE_CONTROL_SIZE = 44;
+const MOBILE_COMPACT_CONTROL_SIZE = 24;
 
 function dockApproach(from: number, goal: number) {
   const direction = goal === 1 ? 1 : -1;
@@ -119,10 +124,27 @@ function animateDockProgress({
   };
 }
 
-export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage, showContacts, aboutFromCase, hasGallery }: ScrollDockTopCardProps) {
+export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPage, isAboutPage, showContacts, aboutFromCase, hasGallery }: ScrollDockTopCardProps) {
   const { isBrowserNavigation, subscribeBrowserNavigation, isNavigationPending, subscribeNavigationPending } = useNavigationLifecycle();
   const slotRef = useRef<HTMLDivElement>(null);
   const moverRef = useRef<HTMLDivElement>(null);
+  const mobileBottomRef = useRef<HTMLDivElement | null>(null);
+  const mobileBackdropRef = useRef<HTMLDivElement | null>(null);
+  const mobilePillRef = useRef<HTMLSpanElement | null>(null);
+  const mobileExpandRef = useRef<(() => boolean) | null>(null);
+  const mobileReadyRef = useRef<(() => void) | null>(null);
+  const attachMobileBottom = useCallback((node: HTMLDivElement | null) => {
+    mobileBottomRef.current = node;
+    if (node) { node.inert = true; mobileReadyRef.current?.(); }
+  }, []);
+  const [mobilePortalHost, setMobilePortalHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const query = window.matchMedia("(max-width: 767px)");
+    const sync = () => setMobilePortalHost(query.matches ? document.body : null);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
   const progress = useMotionValue(0);
   const reducedMotion = useReducedMotion();
   const captureRef = useRef<((event: MouseEvent<HTMLDivElement>) => void) | null>(null);
@@ -228,6 +250,342 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
     let contactLeaving = false;
     let contactRun = 0;
     let journey: { target: string; reverse: boolean; started: boolean; collapsed: boolean; scroll: { x: number; y: number }; historyBack: boolean; backOnTop: boolean; reopen: boolean } | null = null;
+    type MobileControl = { top: HTMLElement; phase: number; goal: number; travel: number; animation: { stop: () => void } | null; timer: number };
+    const mobileControls = new Map<HTMLElement, MobileControl>();
+    let mobileFloating = false;
+    let mobileGoal = false;
+    let mobileNavigationLeaving = false;
+    let mobileTopToTop = false;
+    let mobileRun = 0;
+    let mobileCompactPhase = 0;
+    let mobileCompactGoal = 0;
+    let mobileCompactAnimation: { stop: () => void } | null = null;
+    let mobileBlendPhase = 0;
+    let mobileBlendGoal = 0;
+    let mobileBlendAnimation: { stop: () => void } | null = null;
+    let mobilePillPhase = 0;
+    let mobilePillGoal = 0;
+    let mobilePillAnimation: { stop: () => void } | null = null;
+    let mobilePillRun = 0;
+    let mobilePillReady = false;
+    let mobileLastScrollY = window.scrollY;
+    const controlSelector = "[data-dock-anchor], [data-gallery-orbit], [data-avatar-orbit], [data-contact-orbit]";
+    const mobileSpace = (name: string, fallback: number) => {
+      const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      const number = Number.parseFloat(value);
+      if (!Number.isFinite(number)) return fallback;
+      return number * (value.endsWith("rem") ? Number.parseFloat(getComputedStyle(document.documentElement).fontSize) : 1);
+    };
+    const mobileButtonsMoving = () => [...mobileControls.values()].some((state) => state.animation || state.timer || state.phase !== state.goal);
+    const renderMobileBlend = () => {
+      const blend = mobileBackdropRef.current;
+      if (!blend) return;
+      blend.style.setProperty("--mobile-toolbar-blend-alpha", String(mobileBlendPhase));
+      blend.style.translate = "0px " + (reducedMotion ? 0 : (1 - mobileBlendPhase) * mobileSpace("--space-lg", 16)) + "px";
+    };
+    const setMobileBlend = (visible: boolean, immediate = false) => {
+      const goal = visible ? 1 : 0;
+      if (mobileBlendGoal === goal && (mobileBlendAnimation || mobileBlendPhase === goal) && !immediate) return;
+      mobileBlendGoal = goal;
+      mobileBlendAnimation?.stop();
+      mobileBlendAnimation = null;
+      const blend = mobileBackdropRef.current;
+      if (!blend) return;
+      if (visible) blend.dataset.mobileActive = "";
+      const complete = () => {
+        mobileBlendAnimation = null;
+        mobileBlendPhase = goal;
+        renderMobileBlend();
+        if (!goal) delete blend.dataset.mobileActive;
+      };
+      if (immediate || reducedMotion) { complete(); return; }
+      mobileBlendAnimation = animate(mobileBlendPhase, goal, {
+        duration: 0.28, ease: [0.22, 1, 0.36, 1],
+        onUpdate: (value) => { mobileBlendPhase = value; renderMobileBlend(); }, onComplete: complete
+      });
+    };
+    const renderMobilePill = () => {
+      const pill = mobilePillRef.current;
+      if (!pill) return;
+      pill.style.opacity = String(mobilePillPhase);
+      pill.style.filter = "blur(" + (reducedMotion ? 0 : (1 - mobilePillPhase) * 18) + "px)";
+    };
+    const setMobilePill = (visible: boolean, immediate = false) => {
+      const goal = visible ? 1 : 0;
+      if (!visible) mobilePillReady = false;
+      if (mobilePillGoal === goal && (mobilePillAnimation || mobilePillPhase === goal) && !immediate) return;
+      const currentPillRun = ++mobilePillRun;
+      mobilePillGoal = goal;
+      mobilePillAnimation?.stop();
+      mobilePillAnimation = null;
+      const complete = () => {
+        if (currentPillRun !== mobilePillRun) return;
+        mobilePillAnimation = null;
+        mobilePillPhase = goal;
+        renderMobilePill();
+        if (goal) {
+          mobilePillReady = true;
+          if (mobileGoal && !mobileNavigationLeaving && !mobileButtonsMoving() && Math.abs(mobileCompactGoal - mobileCompactPhase) >= 0.000001) {
+            setMobileCompact(mobileCompactGoal === 1);
+          }
+        } else { finishMobileExit(); maybeRevealMobilePill(); }
+      };
+      if (immediate || reducedMotion) { complete(); return; }
+      mobilePillAnimation = animate(mobilePillPhase, goal, {
+        duration: 0.36, ease: [0.22, 1, 0.36, 1],
+        onUpdate: (value) => { mobilePillPhase = value; renderMobilePill(); }, onComplete: complete
+      });
+    };
+    const setMobileCompact = (compact: boolean, immediate = false) => {
+      const previousGoal = mobileCompactGoal;
+      mobileCompactGoal = compact ? 1 : 0;
+      if (!mobileGoal || mobileNavigationLeaving || mobileButtonsMoving()) return;
+      // Down-scroll intent is queued until the container has fully appeared.
+      if (compact && !mobilePillReady) return;
+      if (previousGoal === mobileCompactGoal && mobileCompactAnimation && !immediate) return;
+      mobileCompactAnimation?.stop();
+      mobileCompactAnimation = null;
+      const goal = mobileCompactGoal;
+      const complete = () => {
+        mobileCompactAnimation = null;
+        mobileCompactPhase = goal;
+        paintMobile();
+        maybeRevealMobilePill();
+      };
+      if (immediate || reducedMotion || Math.abs(mobileCompactPhase - goal) < 0.000001) { complete(); return; }
+      mobileCompactAnimation = animate(mobileCompactPhase, goal, {
+        duration: 0.28, ease: [0.22, 1, 0.36, 1],
+        onUpdate: (value) => { mobileCompactPhase = value; paintMobile(); }, onComplete: complete
+      });
+    };
+    const maybeRevealMobilePill = () => {
+      if (!mobileGoal || mobileNavigationLeaving || mobileButtonsMoving()) return;
+      if (!mobilePillReady) {
+        setMobilePill(true);
+        return;
+      }
+      if (Math.abs(mobileCompactGoal - mobileCompactPhase) >= 0.000001 && !mobileCompactAnimation) {
+        setMobileCompact(mobileCompactGoal === 1);
+      }
+    };
+    mobileExpandRef.current = () => {
+      if (desktop.matches || !mobileGoal || (mobileCompactPhase <= 0.001 && mobileCompactGoal === 0)) return false;
+      setMobileCompact(false);
+      return true;
+    };
+    const clearMobileControls = () => {
+      mobileControls.forEach((state, control) => {
+        state.animation?.stop();
+        window.clearTimeout(state.timer);
+        [control, state.top].forEach((element) => {
+          element.style.removeProperty("translate");
+          element.style.removeProperty("scale");
+          element.style.removeProperty("filter");
+          element.style.removeProperty("opacity");
+        });
+      });
+      mobileControls.clear();
+    };
+    const clearMobileFloating = (immediate = false) => {
+      mobileRun += 1;
+      mobileGoal = false;
+      mobileFloating = false;
+      clearMobileControls();
+      mobileCompactAnimation?.stop();
+      mobileCompactAnimation = null;
+      mobileCompactPhase = 0;
+      mobileCompactGoal = 0;
+      setMobileBlend(false, immediate);
+      setMobilePill(false, true);
+      const bottom = mobileBottomRef.current;
+      if (bottom) { delete bottom.dataset.mobileActive; bottom.inert = true; }
+      mover.inert = !desktop.matches && mobileNavigationLeaving;
+    };
+    // Pack the final visible slots independently of entry scales. A single
+    // uniform compact scale changes circles and their icon contents together.
+    const layoutMobileBottom = () => {
+      const bottom = mobileBottomRef.current;
+      if (!bottom) return [];
+      const config = toolbarConfig.current;
+      const stage = bottom.querySelector<HTMLElement>("[data-dock-anchor]");
+      const gallery = bottom.querySelector<HTMLElement>("[data-gallery-orbit]");
+      const avatar = bottom.querySelector<HTMLElement>("[data-avatar-orbit]");
+      const contacts = bottom.querySelector<HTMLElement>("[data-contact-navigation]");
+      if (!stage || !gallery || !avatar) return [];
+      stage.style.visibility = config.isWorkPage || config.aboutFromCase ? "visible" : "hidden";
+      stage.inert = !config.isWorkPage && !config.aboutFromCase;
+      gallery.style.visibility = config.isWorkPage && config.hasGallery !== false ? "visible" : "hidden";
+      gallery.inert = !config.isWorkPage || config.hasGallery === false;
+      avatar.style.visibility = config.aboutFromCase ? "hidden" : "visible";
+      avatar.inert = config.aboutFromCase;
+      if (contacts) {
+        contacts.style.visibility = config.showContacts ? "visible" : "hidden";
+        contacts.inert = !config.showContacts;
+      }
+      const controls = Array.from(bottom.querySelectorAll<HTMLElement>(controlSelector)).filter((control) => getComputedStyle(control).visibility !== "hidden");
+      const size = MOBILE_CONTROL_SIZE - (MOBILE_CONTROL_SIZE - MOBILE_COMPACT_CONTROL_SIZE) * mobileCompactPhase;
+      const paddingY = mobileSpace("--space-sm", 8);
+      const expandedPaddingX = mobileSpace("--layout-mobile-page-gutter", 20);
+      const paddingX = expandedPaddingX + (paddingY - expandedPaddingX) * mobileCompactPhase;
+      const expandedGap = mobileSpace("--space-lg", 16);
+      const gap = expandedGap + (mobileSpace("--space-2xs", 4) - expandedGap) * mobileCompactPhase;
+      const width = controls.length * size + Math.max(0, controls.length - 1) * gap + paddingX * 2;
+      bottom.style.width = width + "px";
+      bottom.style.height = (size + paddingY * 2) + "px";
+      controls.forEach((control, index) => {
+        const parent = control.hasAttribute("data-contact-orbit") ? control.parentElement : null;
+        const sourceX = control.offsetLeft + (parent?.offsetLeft ?? 0) + control.offsetWidth / 2;
+        const sourceY = control.offsetTop + (parent?.offsetTop ?? 0) + control.offsetHeight / 2;
+        control.style.transform = "none";
+        control.style.setProperty("--mobile-toolbar-slot-x", (paddingX + size / 2 + index * (size + gap) - sourceX) + "px");
+        control.style.setProperty("--mobile-toolbar-slot-y", (paddingY + size / 2 - sourceY) + "px");
+        const state = mobileControls.get(control);
+        const entryScale = state ? 1 / 1.5 + (1 - 1 / 1.5) * state.phase : 1;
+        control.style.translate = "var(--mobile-toolbar-slot-x) calc(var(--mobile-toolbar-slot-y) + " + (state ? (1 - state.phase) * state.travel : 0) + "px)";
+        control.style.scale = String(entryScale * size / MOBILE_CONTROL_SIZE);
+      });
+      return controls;
+    };
+    const positionMobile = (controls: HTMLElement[]) => {
+      const bottom = mobileBottomRef.current;
+      if (!bottom || !controls.length) return;
+      const viewport = window.visualViewport;
+      const inset = Number.parseFloat(getComputedStyle(bottom).bottom) || mobileSpace("--layout-mobile-page-gutter", 20);
+      bottom.style.left = ((viewport?.offsetLeft ?? 0) + ((viewport?.width ?? window.innerWidth) - bottom.offsetWidth) / 2) + "px";
+      bottom.style.top = ((viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - inset - bottom.offsetHeight) + "px";
+    };
+    const finishMobileExit = () => {
+      if (!mobileFloating || mobileGoal) return;
+      if ([...mobileControls.values()].some((state) => state.animation || state.timer || state.phase !== 0) || mobilePillAnimation) return;
+      clearMobileFloating();
+    };
+    const renderMobileControl = (control: HTMLElement, state: MobileControl) => {
+      const bottomHidden = Math.max(0, Math.min(1, 1 - state.phase));
+      const topHidden = Math.max(0, Math.min(1, state.phase));
+      control.style.translate = "var(--mobile-toolbar-slot-x) calc(var(--mobile-toolbar-slot-y) + " + ((1 - state.phase) * state.travel) + "px)";
+      const size = MOBILE_CONTROL_SIZE - (MOBILE_CONTROL_SIZE - MOBILE_COMPACT_CONTROL_SIZE) * mobileCompactPhase;
+      control.style.scale = String((1 / 1.5 + (1 - 1 / 1.5) * state.phase) * size / MOBILE_CONTROL_SIZE);
+      control.style.filter = "blur(" + (bottomHidden * 18) + "px)";
+      control.style.opacity = String(1 - bottomHidden);
+      const topScale = 1 - (1 - 1 / 1.5) * state.phase;
+      const topStage = mover.querySelector<HTMLElement>("[data-dock-anchor]");
+      const topGallery = mover.querySelector<HTMLElement>("[data-gallery-orbit]");
+      const topOrbitX = state.top.hasAttribute("data-avatar-orbit") && toolbarConfig.current.isWorkPage
+        ? ((topGallery?.offsetLeft ?? 0) - (topStage?.offsetLeft ?? 0)) * (stackHasGallery ? 2 : 1) : 0;
+      // Independent scale precedes the retained orbit transform. Compensate
+      // that translation so the vertical reveal keeps its horizontal slot.
+      state.top.style.translate = ((1 - topScale) * topOrbitX) + "px " + (-state.phase * state.travel) + "px";
+      state.top.style.scale = String(topScale);
+      state.top.style.filter = "blur(" + (topHidden * 18) + "px)";
+      state.top.style.opacity = String(1 - topHidden);
+    };
+    const animateMobileControl = (control: HTMLElement, state: MobileControl, index: number, immediate: boolean) => {
+      state.animation?.stop();
+      window.clearTimeout(state.timer);
+      state.timer = 0;
+      state.goal = mobileGoal ? 1 : 0;
+      const currentRun = mobileRun;
+      const complete = () => {
+        if (currentRun !== mobileRun) return;
+        state.phase = state.goal;
+        state.animation = null;
+        renderMobileControl(control, state);
+        finishMobileExit();
+        paintGallery();
+        maybeRevealMobilePill();
+      };
+      renderMobileControl(control, state);
+      if (immediate || reducedMotion || Math.abs(state.phase - state.goal) < 0.000001) { complete(); return; }
+      const begin = () => {
+        state.timer = 0;
+        if (currentRun !== mobileRun) return;
+        state.animation = animateDockProgress({
+          from: state.phase, goal: state.goal, arcLength: () => state.travel,
+          onUpdate: (value) => { state.phase = value; renderMobileControl(control, state); },
+          onComplete: complete
+        });
+      };
+      if (index === 0) begin();
+      else state.timer = window.setTimeout(begin, index * GALLERY_DELAY_MS);
+    };
+    const paintMobile = () => {
+      if (desktop.matches) return;
+      const bottom = mobileBottomRef.current;
+      if (!bottom) return;
+      const controls = layoutMobileBottom();
+      positionMobile(controls);
+      if (!mobileFloating) return;
+      const topControls = Array.from(mover.querySelectorAll<HTMLElement>(controlSelector));
+      const bottomControls = Array.from(bottom.querySelectorAll<HTMLElement>(controlSelector));
+      const inset = Number.parseFloat(getComputedStyle(bottom).bottom) || 16;
+      controls.forEach((control) => {
+        if (!mobileControls.has(control)) {
+          const top = topControls[bottomControls.indexOf(control)];
+          if (top) mobileControls.set(control, { top, phase: mobileGoal ? 1 : 0, goal: mobileGoal ? 1 : 0, travel: control.offsetHeight + inset, animation: null, timer: 0 });
+        }
+      });
+      mobileControls.forEach((state, control) => {
+        if (!controls.includes(control)) {
+          state.animation?.stop(); window.clearTimeout(state.timer);
+          [control, state.top].forEach((element) => { element.style.removeProperty("translate"); element.style.removeProperty("scale"); element.style.removeProperty("filter"); element.style.removeProperty("opacity"); });
+          mobileControls.delete(control);
+        }
+      });
+    };
+    const moveMobile = (visible: boolean, immediate = false) => {
+      const bottom = mobileBottomRef.current;
+      if (!bottom) return;
+      if (!visible && !mobileFloating) {
+        mover.inert = mobileNavigationLeaving;
+        bottom.inert = true;
+        paintMobile();
+        return;
+      }
+      if (mobileFloating && mobileGoal === visible && !immediate) { paintMobile(); return; }
+      const entering = visible && !mobileGoal;
+      mobileRun += 1;
+      mobileGoal = visible;
+      if (entering) {
+        mobileCompactAnimation?.stop();
+        mobileCompactAnimation = null;
+        mobileCompactPhase = 0;
+        mobilePillRun += 1;
+        mobilePillAnimation?.stop();
+        mobilePillAnimation = null;
+        mobilePillGoal = 0;
+        mobilePillPhase = 0;
+        mobilePillReady = false;
+        renderMobilePill();
+      }
+      if (stackMoving || stackAnimation || stackTimer || avatarStackAnimation || avatarStackTimer || contactMoving) {
+        startStack(toolbarConfig.current.isWorkPage, true);
+        startContacts(toolbarConfig.current.showContacts, true);
+      }
+      if (!visible) {
+        mobileCompactAnimation?.stop();
+        mobileCompactAnimation = null;
+      }
+      const controls = layoutMobileBottom();
+      const topControls = Array.from(mover.querySelectorAll<HTMLElement>(controlSelector));
+      const bottomControls = Array.from(bottom.querySelectorAll<HTMLElement>(controlSelector));
+      const inset = Number.parseFloat(getComputedStyle(bottom).bottom) || 16;
+      mobileControls.forEach((state) => { state.animation?.stop(); state.animation = null; window.clearTimeout(state.timer); state.timer = 0; });
+      controls.forEach((control) => {
+        const top = topControls[bottomControls.indexOf(control)];
+        if (top && !mobileControls.has(control)) mobileControls.set(control, { top, phase: 0, goal: visible ? 1 : 0, travel: control.offsetHeight + inset, animation: null, timer: 0 });
+      });
+      mobileFloating = true;
+      bottom.dataset.mobileActive = "";
+      setMobileBlend(visible, immediate);
+      setMobilePill(false, immediate);
+      positionMobile(controls);
+      mobileControls.forEach((state, control) => renderMobileControl(control, state));
+      mover.inert = visible || mobileNavigationLeaving;
+      bottom.inert = !visible || mobileNavigationLeaving;
+      const entries = [...mobileControls.entries()];
+      entries.forEach(([control, state], index) => animateMobileControl(control, state, index, immediate));
+      if (!entries.length) { finishMobileExit(); maybeRevealMobilePill(); }
+    };
     const resetGallery = () => {
       window.clearTimeout(galleryTimer);
       galleryTimer = 0;
@@ -271,7 +629,7 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
           contact.style.transform = `translate(${radius * Math.cos(contactAngle) * contactPhase - restX}px, ${radius * Math.sin(contactAngle) * contactPhase - restY}px)`;
         });
       }
-      mover.dataset.avatarDockBusy = String(Boolean(animation || galleryAnimation || galleryTimer || stackMoving || stackTimer || avatarStackAnimation || avatarStackTimer || contactMoving || contactAnimation));
+      mover.dataset.avatarDockBusy = String(Boolean(animation || galleryAnimation || galleryTimer || stackMoving || stackTimer || avatarStackAnimation || avatarStackTimer || contactMoving || contactAnimation || [...mobileControls.values()].some((state) => state.animation || state.timer)));
       const expanded = stackMoving || stackPhase !== 0 || avatarStackPhase !== 0 || Boolean(avatarStackAnimation || avatarStackTimer);
       const backOnTop = toolbarConfig.current.aboutFromCase || Boolean(journey?.backOnTop);
       const tail = backOnTop && stackCovered ? dx * (stackHasGallery ? 2 : 1) * stackPhase : 0;
@@ -284,6 +642,7 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
       gallery.style.visibility = expanded && stackHasGallery && !(backOnTop && stackCovered) ? "visible" : "hidden";
       gallery.inert = !toolbarConfig.current.isWorkPage || stackLeaving || !stackHasGallery;
       // Gallery is persistent stack content, never a page-exit target.
+      paintMobile();
     };
     const startContacts = (expanded: boolean, immediate = false, onComplete?: () => void) => {
       const currentContactRun = ++contactRun;
@@ -653,6 +1012,22 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
       move(false, false, true);
     };
     const evaluate = (reposition = false, instant = false) => {
+      if (!desktop.matches) {
+        // Mobile never follows the desktop arc or flies back to the upper row.
+        runId += 1;
+        animation?.stop();
+        animation = null;
+        docked = false;
+        if (fixed) restoreFlow();
+        if (mobileNavigationLeaving) return;
+        moveMobile(slot.getBoundingClientRect().bottom <= 0, instant);
+        paintGallery();
+        return;
+      }
+      if (mobileFloating) {
+        clearMobileFloating();
+        restoreFlow();
+      }
       if (departing || stackLeaving) return;
       if (instant) resetGallery();
       const enabled = activeRoute.replace(/\/+$/, "") !== "" && desktop.matches && destination().fits;
@@ -674,7 +1049,13 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        if (browserRestoring) fadeBrowserToolbar();
+        const scrollDelta = window.scrollY - mobileLastScrollY;
+        mobileLastScrollY = window.scrollY;
+        if (!desktop.matches && Math.abs(scrollDelta) > 1) {
+          if (mobileGoal) setMobileCompact(scrollDelta > 0);
+          else mobileCompactGoal = scrollDelta > 0 ? 1 : 0;
+        }
+        if (browserRestoring && desktop.matches) fadeBrowserToolbar();
         if ((journey?.reverse || journey?.historyBack) && returnFinished) releaseHomeReturn();
         evaluate(browserRestoring, browserRestoring);
       });
@@ -685,6 +1066,9 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
       startStack(toolbarConfig.current.isWorkPage, true);
       startContacts(toolbarConfig.current.showContacts, true);
       evaluate(true, true);
+    };
+    const onVisualViewportChange = () => {
+      if (!desktop.matches) paintMobile();
     };
     const prepareHomeSlot = () => {
       if (!departing || activeRoute !== journey?.target) return;
@@ -698,6 +1082,11 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
       startReverseMove();
     };
     const onRestored = () => {
+      if (!desktop.matches) {
+        mobileNavigationLeaving = false;
+        evaluate(true, isBrowserNavigation());
+        return;
+      }
       if (journey?.reverse) prepareReverseSlot();
       else if (departing) prepareHomeSlot();
       else {
@@ -726,6 +1115,25 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
       pathname = pathname.replace(/\/+$/, "") || "/";
       const routeChanged = activeRoute !== pathname;
       activeRoute = pathname;
+      if (!desktop.matches) {
+        departing = false;
+        journey = null;
+        stackLeaving = false;
+        mobileNavigationLeaving = false;
+        if (toolbarConfig.current.hasGallery !== undefined) stackHasGallery = toolbarConfig.current.hasGallery;
+        const animateStack = routeChanged && mobileTopToTop && !isBrowserNavigation();
+        if (routeChanged) {
+          startStack(toolbarConfig.current.isWorkPage, !animateStack);
+          startContacts(toolbarConfig.current.showContacts, !animateStack);
+        } else if (toolbarConfig.current.isWorkPage && !stackMoving && !stackAnimation && !stackTimer && !avatarStackAnimation && !avatarStackTimer) {
+          // Availability may register after the route commit. Keep a running
+          // upper-to-upper reveal instead of resolving it ahead of its tail.
+          startStack(true, true);
+        }
+        mobileTopToTop = false;
+        evaluate(true, isBrowserNavigation());
+        return;
+      }
       if (journey && !isBrowserNavigation()) {
         if (pathname === journey.target) {
           if (journey.reverse) {
@@ -772,6 +1180,15 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
     };
     const onNavigationStart = (event: Event) => {
       stopRestoration();
+      if (!desktop.matches) {
+        const request = (event as CustomEvent<{ scroll?: { y: number } }>).detail;
+        mobileTopToTop = !mobileGoal && slot.getBoundingClientRect().bottom > 0 && (request.scroll?.y ?? 0) <= 0;
+        mobileNavigationLeaving = true;
+        if (!mobileTopToTop) moveMobile(false);
+        mover.inert = true;
+        if (mobileBottomRef.current) mobileBottomRef.current.inert = true;
+        return;
+      }
       const request = (event as CustomEvent<{ href: string; scroll: { x: number; y: number }; historyBack: boolean }>).detail;
       const targetPath = request.href;
       if (journey?.target === targetPath) return;
@@ -842,6 +1259,14 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
     };
 
     const onBrowserNavigation = () => {
+      if (!desktop.matches) {
+        mobileNavigationLeaving = false;
+        if (mobileFloating) moveMobile(false, true);
+        startStack(toolbarConfig.current.isWorkPage, true);
+        startContacts(toolbarConfig.current.showContacts, true);
+        evaluate(true, true);
+        return;
+      }
       browserRestoring = true;
       stackLeaving = false;
       startStack(toolbarConfig.current.isWorkPage, true);
@@ -868,10 +1293,15 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
     const unsubscribe = subscribeBrowserNavigation(onBrowserNavigation);
     const unsubscribePending = subscribeNavigationPending(() => {
       mover.dataset.toolbarNavigationPending = String(isNavigationPending());
+      if (!desktop.matches && mobileNavigationLeaving && !isNavigationPending()) {
+        mobileNavigationLeaving = false;
+        evaluate();
+      }
     });
     startStack(toolbarConfig.current.isWorkPage, true);
-    startContacts(toolbarConfig.current.showContacts, Boolean(reducedMotion) || isBrowserNavigation());
+    startContacts(toolbarConfig.current.showContacts, !desktop.matches || Boolean(reducedMotion) || isBrowserNavigation());
     evaluate(true, true);
+    mobileReadyRef.current = () => evaluate(true, true);
     window.addEventListener("wheel", stopRestoration, { passive: true });
     window.addEventListener("touchmove", stopRestoration, { passive: true });
     window.addEventListener("keydown", onScrollKey);
@@ -879,12 +1309,16 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
     document.addEventListener("click", onLinkClick, true);
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
+    desktop.addEventListener("change", onResize);
+    window.visualViewport?.addEventListener("resize", onVisualViewportChange);
+    window.visualViewport?.addEventListener("scroll", onVisualViewportChange);
     window.addEventListener("app:scroll-restored", onRestored);
     window.addEventListener("app:navigation-start", onNavigationStart);
 
     return () => {
       runId += 1;
       animation?.stop();
+      clearMobileFloating(true);
       stackAnimation?.stop();
       contactRun += 1;
       contactAnimation?.stop();
@@ -895,12 +1329,17 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
       window.clearTimeout(avatarStackTimer);
       window.clearTimeout(stackTimer);
       window.clearTimeout(recoveryTimer);
+      mobileReadyRef.current = null;
+      mobileExpandRef.current = null;
       captureRef.current = null;
       routeChangedRef.current = null;
       window.cancelAnimationFrame(returnFrame);
       window.cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
+      desktop.removeEventListener("change", onResize);
+      window.visualViewport?.removeEventListener("resize", onVisualViewportChange);
+      window.visualViewport?.removeEventListener("scroll", onVisualViewportChange);
       window.removeEventListener("app:scroll-restored", onRestored);
       window.removeEventListener("app:navigation-start", onNavigationStart);
       unsubscribe();
@@ -919,11 +1358,35 @@ export function ScrollDockTopCard({ children, routeKey, isWorkPage, isAboutPage,
     routeChangedRef.current?.(routeKey);
   }, [routeKey, isWorkPage, isAboutPage, showContacts, aboutFromCase, hasGallery]);
 
-  return (
+  return <>
     <div ref={slotRef} className={styles.scrollDockSlot}>
       <div ref={moverRef} className={styles.scrollDockMover} onClickCapture={(event) => captureRef.current?.(event)}>
         {children}
       </div>
     </div>
-  );
+    {mobilePortalHost ? createPortal(<>
+      <div ref={mobileBackdropRef} className={styles.mobileToolbarBlend} aria-hidden="true">
+        <ProgressiveBlur direction="top-to-bottom" layers={[
+          { blur: 0, maskStart: 0, maskEnd: 25, maskImage: "linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 25%)" },
+          { blur: 4, maskStart: 0, maskEnd: 50, maskImage: "linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 50%)" },
+          { blur: 8, maskStart: 25, maskEnd: 75, maskImage: "linear-gradient(to bottom, transparent 25%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 75%)" },
+          { blur: 16, maskStart: 50, maskEnd: 100, maskImage: "linear-gradient(to bottom, transparent 50%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 100%)" }
+        ]} />
+        <span className={styles.mobileToolbarGradient} />
+      </div>
+      <div ref={attachMobileBottom} className={styles.mobileToolbarBottom} data-mobile-toolbar-bottom=""
+        onClickCapture={(event) => {
+          if (mobileExpandRef.current?.()) { event.preventDefault(); event.stopPropagation(); return; }
+          captureRef.current?.(event);
+        }}
+        onKeyDownCapture={(event) => {
+          if ((event.key === "Enter" || event.key === " ") && mobileExpandRef.current?.()) {
+            event.preventDefault(); event.stopPropagation();
+          }
+        }}>
+        <span ref={mobilePillRef} className={styles.mobileToolbarPill} aria-hidden="true" />
+        {mobileChildren}
+      </div>
+    </>, mobilePortalHost) : null}
+  </>;
 }

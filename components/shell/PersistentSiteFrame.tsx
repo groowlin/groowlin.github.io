@@ -45,8 +45,31 @@ function PersistentSiteFrameContent({ children, topCards, workSlugs }: Persisten
     window.addEventListener("app:navigation-start", onNavigationStart);
     return () => window.removeEventListener("app:navigation-start", onNavigationStart);
   }, [isWorkPage, routeKey]);
+  const toolbar = (bottom = false) => (
+    <div className={styles.caseToolbar}>
+              <div className={styles.backStackSlot} data-dock-anchor="" data-case-back="">
+                <AnimatedTopCard topCards={topCards} workSlugs={workSlugs} fixedCard={backHref ? { ...topCards["to-home"], link: backHref, title: "Назад к кейсу", subtitle: "" } : topCards["to-home"]} className={styles.topCard} />
+              </div>
+              <div className={styles.galleryOrbit} data-gallery-orbit="">
+                <div className={styles.galleryExit} data-gallery-exit-wrapper="">
+                <RoundButton label="Галерея" icon="/media/top-card/gallery-36.svg" onClick={(event) => {
+                  const article = event.currentTarget.closest("main")?.querySelector("article") ?? document.querySelector("[data-page-main] article");
+                  article?.dispatchEvent(new CustomEvent("work-gallery-open", { bubbles: true, detail: { source: event.currentTarget, clientX: event.clientX, clientY: event.clientY } }));
+                }} />
+                </div>
+              </div>
+              <div className={styles.avatarStackSlot} data-avatar-orbit="">
+                <AnimatedTopCard topCards={topCards} workSlugs={workSlugs} fixedCard={bottom ? (isWorkPage ? topCards["to-profile"] : card) : isNotFoundPage ? topCards["to-home"] : undefined} keepWorkAvatar={!bottom} aboutBackHref={aboutOrigin ?? undefined} className={styles.topCard} />
+              </div>
+              <nav className={contactStyles.contacts} aria-label="Контакты" data-contact-navigation="">
+                <div data-contact-orbit=""><RoundLink label="Телеграм" href="https://t.me/groowlin" icon="/media/about/telegram.svg" className={contactStyles.button} /></div>
+                <div data-contact-orbit=""><RoundLink label="Почта" href="mailto:abarakosina@gmail.com" icon="/media/about/gmail.svg" className={contactStyles.button} /></div>
+                <div data-contact-orbit=""><RoundLink label="Гитхаб" href="https://github.com/groowlin" icon="/media/about/github.svg" className={contactStyles.button} /></div>
+              </nav>
+            </div>
+  );
   return (
-    <main className={styles.main} data-page-main="" onClickCapture={(event) => {
+    <main className={styles.main} data-page-main="" data-work-page={isWorkPage} data-home-page={routeKey.replace(/\/+$/, "") === ""} onClickCapture={(event) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
       const link = event.target.closest<HTMLAnchorElement>("a[href]");
       if (!link) return;
@@ -57,28 +80,8 @@ function PersistentSiteFrameContent({ children, topCards, workSlugs }: Persisten
     }}>
       <div className={styles.inner}>
         <div ref={registerContentRoot} className={styles.pageStack}>
-          <ScrollDockTopCard routeKey={routeKey} isWorkPage={isWorkPage} isAboutPage={isAboutPage} showContacts={isAboutPage || isNotFoundPage} aboutFromCase={isAboutPage && Boolean(aboutOrigin)} hasGallery={routes.get(routeKey.replace(/\/+$/, ""))}>
-            <div className={styles.caseToolbar}>
-              <div className={styles.backStackSlot} data-dock-anchor="" data-case-back="">
-                <AnimatedTopCard topCards={topCards} workSlugs={workSlugs} fixedCard={backHref ? { ...topCards["to-home"], link: backHref, title: "Назад к кейсу", subtitle: "" } : topCards["to-home"]} className={styles.topCard} />
-              </div>
-              <div className={styles.galleryOrbit} data-gallery-orbit="">
-                <div className={styles.galleryExit} data-gallery-exit-wrapper="">
-                <RoundButton label="Галерея" icon="/media/top-card/gallery-36.svg" onClick={(event) => {
-                  const article = event.currentTarget.closest("main")?.querySelector("article");
-                  article?.dispatchEvent(new CustomEvent("work-gallery-open", { bubbles: true, detail: { source: event.currentTarget, clientX: event.clientX, clientY: event.clientY } }));
-                }} />
-                </div>
-              </div>
-              <div className={styles.avatarStackSlot} data-avatar-orbit="">
-                <AnimatedTopCard topCards={topCards} workSlugs={workSlugs} fixedCard={isNotFoundPage ? topCards["to-home"] : undefined} keepWorkAvatar aboutBackHref={aboutOrigin ?? undefined} className={styles.topCard} />
-              </div>
-              <nav className={contactStyles.contacts} aria-label="Контакты" data-contact-navigation="">
-                <div data-contact-orbit=""><RoundLink label="Телеграм" href="https://t.me/groowlin" icon="/media/about/telegram.svg" className={contactStyles.button} /></div>
-                <div data-contact-orbit=""><RoundLink label="Почта" href="mailto:abarakosina@gmail.com" icon="/media/about/gmail.svg" className={contactStyles.button} /></div>
-                <div data-contact-orbit=""><RoundLink label="Гитхаб" href="https://github.com/groowlin" icon="/media/about/github.svg" className={contactStyles.button} /></div>
-              </nav>
-            </div>
+          <ScrollDockTopCard mobileChildren={toolbar(true)} routeKey={routeKey} isWorkPage={isWorkPage} isAboutPage={isAboutPage} showContacts={isAboutPage || isNotFoundPage} aboutFromCase={isAboutPage && Boolean(aboutOrigin)} hasGallery={routes.get(routeKey.replace(/\/+$/, ""))}>
+            {toolbar()}
           </ScrollDockTopCard>
           <div id="work-short-mode-toolbar" className={styles.workShortModeToolbar} />
           {!isNotFoundPage ? <TopCardDetails card={card} className={styles.topCardDetails} /> : null}
