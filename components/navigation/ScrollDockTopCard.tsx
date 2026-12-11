@@ -26,7 +26,8 @@ const DOCK_TAIL_RETURN_SPEED = 1.5;
 const GALLERY_DELAY_MS = 60;
 const MOBILE_CONTROL_SIZE = 44;
 const MOBILE_COMPACT_CONTROL_SIZE = 24;
-const MOBILE_SCROLL_DIRECT_FRACTION = 0.4;
+const MOBILE_SCROLL_DIRECT_FRACTION = 0.2;
+const MOBILE_SCROLL_COMMIT_DISTANCE = 40;
 const MOBILE_SCROLL_IDLE_MS = 180;
 
 function dockApproach(from: number, goal: number) {
@@ -140,9 +141,15 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     if (node) { node.inert = true; mobileReadyRef.current?.(); }
   }, []);
   const [mobilePortalHost, setMobilePortalHost] = useState<HTMLElement | null>(null);
+  const [mobileIsIOS, setMobileIsIOS] = useState(false);
   useLayoutEffect(() => {
     const query = window.matchMedia("(max-width: 767px)");
-    const sync = () => setMobilePortalHost(query.matches ? document.body : null);
+    const isIOS = /iPhone|iPad|iPod/.test(window.navigator.userAgent)
+      || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+    const sync = () => {
+      setMobilePortalHost(query.matches ? document.body : null);
+      setMobileIsIOS(query.matches && isIOS);
+    };
     sync();
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
@@ -483,8 +490,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
         return;
       }
       gesture.distance += Math.abs(delta);
-      const threshold = Math.max(1, mobileSpace("--layout-mobile-page-gutter", 20));
-      const directProgress = Math.min(1, gesture.distance / threshold);
+      const directProgress = Math.min(1, gesture.distance / MOBILE_SCROLL_COMMIT_DISTANCE);
       mobileCompactPhase = gesture.originPhase + (goal - gesture.originPhase) * MOBILE_SCROLL_DIRECT_FRACTION * directProgress;
       paintMobile();
       if (directProgress === 1) {
@@ -1576,6 +1582,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       </div>
     </div>
     {mobilePortalHost ? createPortal(<>
+      {mobileIsIOS ? <div className={styles.mobileToolbarIOSBase} aria-hidden="true" /> : null}
       <div ref={mobileBackdropRef} className={styles.mobileToolbarBlend} aria-hidden="true">
         <ProgressiveBlur direction="top-to-bottom" layers={[
           { blur: 0, maskStart: 0, maskEnd: 25, maskImage: "linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 25%)" },
