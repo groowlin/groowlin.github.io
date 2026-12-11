@@ -133,6 +133,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
   const moverRef = useRef<HTMLDivElement>(null);
   const mobileBottomRef = useRef<HTMLDivElement | null>(null);
   const mobileBackdropRef = useRef<HTMLDivElement | null>(null);
+  const mobileTopGradientRef = useRef<HTMLDivElement | null>(null);
   const mobilePillRef = useRef<HTMLSpanElement | null>(null);
   const mobileExpandRef = useRef<(() => boolean) | null>(null);
   const mobileReadyRef = useRef<(() => void) | null>(null);
@@ -141,15 +142,9 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     if (node) { node.inert = true; mobileReadyRef.current?.(); }
   }, []);
   const [mobilePortalHost, setMobilePortalHost] = useState<HTMLElement | null>(null);
-  const [mobileIsIOS, setMobileIsIOS] = useState(false);
   useLayoutEffect(() => {
     const query = window.matchMedia("(max-width: 767px)");
-    const isIOS = /iPhone|iPad|iPod/.test(window.navigator.userAgent)
-      || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
-    const sync = () => {
-      setMobilePortalHost(query.matches ? document.body : null);
-      setMobileIsIOS(query.matches && isIOS);
-    };
+    const sync = () => setMobilePortalHost(query.matches ? document.body : null);
     sync();
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
@@ -298,6 +293,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     };
     const mobileButtonsMoving = () => [...mobileControls.values()].some((state) => state.animation || state.timer || state.phase !== state.goal);
     const renderMobileBlend = () => {
+      if (mobileTopGradientRef.current) mobileTopGradientRef.current.style.opacity = String(1 - mobileBlendPhase);
       const blend = mobileBackdropRef.current;
       if (!blend) return;
       blend.style.setProperty("--mobile-toolbar-blend-alpha", String(mobileBlendPhase));
@@ -1506,7 +1502,10 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     startStack(toolbarConfig.current.isWorkPage, true);
     startContacts(toolbarConfig.current.showContacts, !desktop.matches || Boolean(reducedMotion) || isBrowserNavigation());
     evaluate(true, true);
-    mobileReadyRef.current = () => evaluate(true, true);
+    mobileReadyRef.current = () => {
+      renderMobileBlend();
+      evaluate(true, true);
+    };
     window.addEventListener("wheel", stopRestoration, { passive: true });
     window.addEventListener("touchmove", stopRestoration, { passive: true });
     window.addEventListener("keydown", onScrollKey);
@@ -1582,7 +1581,8 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       </div>
     </div>
     {mobilePortalHost ? createPortal(<>
-      {mobileIsIOS ? <div className={styles.mobileToolbarIOSBase} aria-hidden="true" /> : null}
+      <div ref={mobileTopGradientRef} className={styles.mobileToolbarTopGradient}
+        data-home-route={routeKey.replace(/\/+$/, "") === ""} aria-hidden="true" />
       <div ref={mobileBackdropRef} className={styles.mobileToolbarBlend} aria-hidden="true">
         <ProgressiveBlur direction="top-to-bottom" layers={[
           { blur: 0, maskStart: 0, maskEnd: 25, maskImage: "linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 25%)" },
