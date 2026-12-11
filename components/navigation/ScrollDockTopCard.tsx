@@ -133,7 +133,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
   const moverRef = useRef<HTMLDivElement>(null);
   const mobileBottomRef = useRef<HTMLDivElement | null>(null);
   const mobileBackdropRef = useRef<HTMLDivElement | null>(null);
-  const mobileTopGradientRef = useRef<HTMLDivElement | null>(null);
+  const mobileGradientRef = useRef<HTMLDivElement | null>(null);
   const mobilePillRef = useRef<HTMLSpanElement | null>(null);
   const mobileExpandRef = useRef<(() => boolean) | null>(null);
   const mobileReadyRef = useRef<(() => void) | null>(null);
@@ -293,7 +293,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     };
     const mobileButtonsMoving = () => [...mobileControls.values()].some((state) => state.animation || state.timer || state.phase !== state.goal);
     const renderMobileBlend = () => {
-      if (mobileTopGradientRef.current) mobileTopGradientRef.current.style.opacity = String(1 - mobileBlendPhase);
+      mobileGradientRef.current?.style.setProperty("--mobile-toolbar-blend-phase", String(mobileBlendPhase));
       const blend = mobileBackdropRef.current;
       if (!blend) return;
       blend.style.setProperty("--mobile-toolbar-blend-alpha", String(mobileBlendPhase));
@@ -1581,8 +1581,6 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       </div>
     </div>
     {mobilePortalHost ? createPortal(<>
-      <div ref={mobileTopGradientRef} className={styles.mobileToolbarTopGradient}
-        data-home-route={routeKey.replace(/\/+$/, "") === ""} aria-hidden="true" />
       <div ref={mobileBackdropRef} className={styles.mobileToolbarBlend} aria-hidden="true">
         <ProgressiveBlur direction="top-to-bottom" layers={[
           { blur: 0, maskStart: 0, maskEnd: 25, maskImage: "linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 25%)" },
@@ -1590,8 +1588,9 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
           { blur: 8, maskStart: 25, maskEnd: 75, maskImage: "linear-gradient(to bottom, transparent 25%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 75%)" },
           { blur: 16, maskStart: 50, maskEnd: 100, maskImage: "linear-gradient(to bottom, transparent 50%, rgb(0 0 0 / var(--mobile-toolbar-blend-alpha, 0)) 100%)" }
         ]} />
-        <span className={styles.mobileToolbarGradient} />
       </div>
+      <div ref={mobileGradientRef} className={styles.mobileToolbarGradient}
+        data-home-route={routeKey.replace(/\/+$/, "") === ""} aria-hidden="true" />
       <div ref={attachMobileBottom} className={styles.mobileToolbarBottom} data-mobile-toolbar-bottom=""
         onClickCapture={(event) => {
           if (mobileExpandRef.current?.()) { event.preventDefault(); event.stopPropagation(); return; }
