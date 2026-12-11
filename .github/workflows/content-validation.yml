@@ -15,6 +15,7 @@ on:
       - ".github/workflows/deploy-pages.yml"
       - "package.json"
       - "pnpm-lock.yaml"
+      - ".node-version"
   push:
     branches: [main]
     paths:
@@ -30,6 +31,7 @@ on:
       - ".github/workflows/deploy-pages.yml"
       - "package.json"
       - "pnpm-lock.yaml"
+      - ".node-version"
 
 jobs:
   validate:
@@ -41,7 +43,7 @@ jobs:
           run_install: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: '.node-version'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node --test tests/content-validation.test.mjs

@@ -16,7 +16,7 @@
       "component": "components/games/GamesEntry.tsx",
       "specification": "docs/specs/games.md",
       "mount": "app/layout.tsx persistent GamesExperienceEntry inside PersistentSiteFrame after route children, only when gamesEnabled; home gameplay remains in normal flow after SiteShell; pathname/desktop departure retains a detached mascot until exit completes",
-      "availability": "lib/features.ts: process.env.ENABLE_GAMES === \"true\", default false; GitHub Pages explicitly ENABLE_GAMES=false. Disabled builds omit GamesExperience, mascot, games bootstrap, all gameItems and planned mini-games in the page builder; MDX source/schema validation is unchanged. The other planned item types are independent of the flag; all three planned entries are currently commented out in home.mdx. Rebuild required after flag changes; repository sources and public game asset URLs remain accessible.",
+      "availability": "lib/features.ts: process.env.ENABLE_GAMES === \"true\", false fallback when unset; local .env.local and GitHub Pages explicitly ENABLE_GAMES=true. The independent mascot opens the experience only on / at viewport widths of at least 768px; only Pixel Perfect is active and CEO Simulator remains disabled. The flag does not restore commented home entries. Disabled builds omit GamesExperience, mascot, games bootstrap, all gameItems and planned mini-games in the page builder; MDX source/schema validation is unchanged. The other planned item types are independent of the flag; all three planned entries are currently commented out in home.mdx. Rebuild required after flag changes; repository sources and public game asset URLs remain accessible.",
       "routes": [
         "/"
       ],

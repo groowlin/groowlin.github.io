@@ -2,6 +2,8 @@
 
 ## Local development
 
+Use Node.js `24.14.1`, pinned in `.node-version`. This file is the single version source for local development and all three CI workflows (Pages deployment, content validation and analytics). Copy `.env.example` to `.env.local` for local settings; `ENABLE_GAMES=true` matches the Pages build.
+
 ```bash
 pnpm install
 pnpm dev
@@ -42,7 +44,7 @@ Update the affected design-system sections and specifications immediately in the
 
 Deployment workflow: `.github/workflows/deploy-pages.yml`
 
-Games use the server-side build flag `ENABLE_GAMES` (`lib/features.ts`), disabled by default. Set `ENABLE_GAMES=true` locally to enable the game experience, mascot, bootstrap and home game entries, including the planned `mini-games` item. GitHub Pages explicitly builds with `ENABLE_GAMES=false`; changing this flag requires rebuilding the static site. Game sources remain in the repository and files from `public/media/games` remain publicly accessible by direct URL.
+Games use the server-side build flag `ENABLE_GAMES` (`lib/features.ts`), which falls back to false when unset. Local `.env.local` and GitHub Pages both use `ENABLE_GAMES=true`. The game experience opens through the independent mascot on `/` at viewport widths of at least 768px; only Pixel Perfect is active, while CEO Simulator remains disabled. The flag enables the game experience, mascot and bootstrap, but does not restore commented home entries or the planned `mini-games` item. Disabled builds omit the game experience, all `gameItems` and planned `mini-games` if restored. Changing this flag requires rebuilding the static site. Game sources remain in the repository and files from `public/media/games` remain publicly accessible by direct URL.
 
 The GitHub Pages workflow runs `node --test tests/content-validation.test.mjs` and `pnpm content:validate` before `pnpm build`. A failed regression test or content validation stops the build and artifact upload, so deployment cannot publish invalid content. The separate `.github/workflows/content-validation.yml` also runs these checks for relevant pushes and pull requests.
 

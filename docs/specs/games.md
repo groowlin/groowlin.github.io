@@ -2,7 +2,7 @@
 
 ## Доступность при сборке
 
-Серверный флаг в `lib/features.ts`: `process.env.ENABLE_GAMES === "true"`. По умолчанию игры отключены; GitHub Pages явно собирается с `ENABLE_GAMES=false`. При отключении `app/layout.tsx` не монтирует persistent `GamesExperienceEntry` и не добавляет игровой bootstrap; `app/page.tsx` исключает все `gameItems` и анонс `mini-games` из списка. MDX и его fail-fast валидация сохраняются: фильтрация выполняется только в сборщике списка страницы. Для локального включения задать `ENABLE_GAMES=true`; смена флага требует пересборки статики. Исходники остаются в репозитории, игровые assets из `public` доступны по прямым URL. Все правила ниже описывают включённый режим.
+Серверный флаг в `lib/features.ts`: `process.env.ENABLE_GAMES === "true"`; без переменной сохраняется fallback `false`. Локальный `.env.local` и GitHub Pages явно задают `ENABLE_GAMES=true`. Маскот открывает режим только на `/` при ширине viewport от 768px по [ДС — Games Experience](../../design-system-spec.md#games-experience-gamesexperience). Активна только Pixel Perfect; CEO Simulator остаётся отключённым. Флаг не восстанавливает закомментированные элементы главной. При отключении `app/layout.tsx` не монтирует persistent `GamesExperienceEntry` и не добавляет игровой bootstrap; `app/page.tsx` исключает все `gameItems` и анонс `mini-games` из списка. MDX и его fail-fast валидация сохраняются: фильтрация выполняется только в сборщике списка страницы. Смена флага требует пересборки статики. Исходники остаются в репозитории, игровые assets из `public` доступны по прямым URL. Все правила ниже описывают включённый режим.
 
 ## Область и компоненты
 
