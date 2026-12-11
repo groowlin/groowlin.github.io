@@ -26,6 +26,8 @@ const DOCK_TAIL_RETURN_SPEED = 1.5;
 const GALLERY_DELAY_MS = 60;
 const MOBILE_CONTROL_SIZE = 44;
 const MOBILE_COMPACT_CONTROL_SIZE = 24;
+const MOBILE_SCROLL_DIRECT_FRACTION = 0.2;
+const MOBILE_SCROLL_IDLE_MS = 180;
 
 function dockApproach(from: number, goal: number) {
   const direction = goal === 1 ? 1 : -1;
@@ -268,7 +270,18 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     let mobilePillAnimation: { stop: () => void } | null = null;
     let mobilePillRun = 0;
     let mobilePillReady = false;
+    let mobileHybridReady = false;
+    type MobileScrollGesture = { direction: number; originPhase: number; rollbackGoal: number; goal: number; distance: number; committed: boolean };
+    let mobileScrollGesture: MobileScrollGesture | null = null;
+    let mobileScrollIdleTimer = 0;
+    let mobileScrollEndFrame = 0;
+    let mobileTouchActive = false;
+    let mobileScrollInputBlocked = false;
+    let mobileCompactSpringRun = 0;
+    let mobileCompactSpringActive = false;
     let mobileLastScrollY = window.scrollY;
+    let mobileLayoutWidth = document.documentElement.clientWidth;
+    let previousDesktopMatch = desktop.matches;
     const controlSelector = "[data-dock-anchor], [data-gallery-orbit], [data-avatar-orbit], [data-contact-orbit]";
     const mobileSpace = (name: string, fallback: number) => {
       const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -327,6 +340,8 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
           mobilePillReady = true;
           if (mobileGoal && !mobileNavigationLeaving && !mobileButtonsMoving() && Math.abs(mobileCompactGoal - mobileCompactPhase) >= 0.000001) {
             setMobileCompact(mobileCompactGoal === 1);
+          } else if (!mobileCompactAnimation) {
+            mobileHybridReady = true;
           }
         } else { finishMobileExit(); maybeRevealMobilePill(); }
       };
@@ -337,6 +352,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       });
     };
     const setMobileCompact = (compact: boolean, immediate = false) => {
+      resetMobileScrollGesture();
       const previousGoal = mobileCompactGoal;
       mobileCompactGoal = compact ? 1 : 0;
       if (!mobileGoal || mobileNavigationLeaving || mobileButtonsMoving()) return;
@@ -349,6 +365,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       const complete = () => {
         mobileCompactAnimation = null;
         mobileCompactPhase = goal;
+        if (mobilePillReady && mobileGoal && !mobileButtonsMoving()) mobileHybridReady = true;
         paintMobile();
         maybeRevealMobilePill();
       };
@@ -364,8 +381,115 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
         setMobilePill(true);
         return;
       }
+      if (mobileScrollGesture || mobileCompactSpringActive) return;
       if (Math.abs(mobileCompactGoal - mobileCompactPhase) >= 0.000001 && !mobileCompactAnimation) {
         setMobileCompact(mobileCompactGoal === 1);
+      }
+    };
+    const resetMobileScrollGesture = (resolve = false) => {
+      window.clearTimeout(mobileScrollIdleTimer);
+      mobileScrollIdleTimer = 0;
+      window.cancelAnimationFrame(mobileScrollEndFrame);
+      mobileScrollEndFrame = 0;
+      const gesture = mobileScrollGesture;
+      const ownedMotion = Boolean(gesture || mobileCompactSpringActive);
+      mobileScrollGesture = null;
+      mobileCompactSpringRun += 1;
+      if (ownedMotion) {
+        mobileCompactAnimation?.stop();
+        mobileCompactAnimation = null;
+        if (resolve) {
+          const rest = gesture && !gesture.committed ? gesture.rollbackGoal : mobileCompactGoal;
+          mobileCompactGoal = rest;
+          mobileCompactPhase = rest;
+        }
+      }
+      mobileCompactSpringActive = false;
+      mobileLastScrollY = window.scrollY;
+    };
+    const springMobileCompact = (goal: number) => {
+      mobileCompactAnimation?.stop();
+      mobileCompactAnimation = null;
+      const currentRun = ++mobileCompactSpringRun;
+      mobileCompactGoal = goal;
+      mobileCompactSpringActive = true;
+      const complete = () => {
+        if (currentRun !== mobileCompactSpringRun) return;
+        mobileCompactAnimation = null;
+        mobileCompactSpringActive = false;
+        mobileCompactPhase = goal;
+        paintMobile();
+      };
+      if (reducedMotion || Math.abs(mobileCompactPhase - goal) < 0.000001) { complete(); return; }
+      mobileCompactAnimation = animateDockProgress({
+        from: mobileCompactPhase, goal,
+        arcLength: () => MOBILE_CONTROL_SIZE - MOBILE_COMPACT_CONTROL_SIZE,
+        onUpdate: (value) => {
+          if (currentRun !== mobileCompactSpringRun) return;
+          mobileCompactPhase = value;
+          paintMobile();
+        },
+        onComplete: complete
+      });
+    };
+    const finishMobileScrollGesture = () => {
+      if (desktop.matches || mobileTouchActive) return;
+      // scrollend can arrive before the last coalesced scroll frame.
+      if (frame) {
+        window.cancelAnimationFrame(mobileScrollEndFrame);
+        mobileScrollEndFrame = window.requestAnimationFrame(() => {
+          mobileScrollEndFrame = 0;
+          finishMobileScrollGesture();
+        });
+        return;
+      }
+      window.clearTimeout(mobileScrollIdleTimer);
+      mobileScrollIdleTimer = 0;
+      const remainder = window.scrollY - mobileLastScrollY;
+      if (!mobileScrollInputBlocked && mobileScrollGesture && remainder * mobileScrollGesture.direction > 0) {
+        // Include the final subpixel remainder before deciding commit/rollback.
+        followMobileScroll(remainder);
+      }
+      mobileScrollInputBlocked = false;
+      mobileLastScrollY = window.scrollY;
+      const gesture = mobileScrollGesture;
+      mobileScrollGesture = null;
+      if (gesture && !gesture.committed) springMobileCompact(gesture.rollbackGoal);
+    };
+    const scheduleMobileScrollEnd = () => {
+      window.clearTimeout(mobileScrollIdleTimer);
+      mobileScrollIdleTimer = window.setTimeout(finishMobileScrollGesture, MOBILE_SCROLL_IDLE_MS);
+    };
+    const followMobileScroll = (delta: number) => {
+      const direction = delta > 0 ? 1 : -1;
+      const goal = direction > 0 ? 1 : 0;
+      let gesture = mobileScrollGesture;
+      if (!gesture && mobileCompactSpringActive && mobileCompactGoal === goal) return;
+      if (!gesture || gesture.direction !== direction) {
+        const rollbackGoal = gesture && !gesture.committed ? gesture.rollbackGoal : mobileCompactGoal;
+        mobileCompactAnimation?.stop();
+        mobileCompactAnimation = null;
+        mobileCompactSpringRun += 1;
+        mobileCompactSpringActive = false;
+        gesture = { direction, originPhase: mobileCompactPhase, rollbackGoal, goal, distance: 0, committed: false };
+        mobileScrollGesture = gesture;
+        mobileCompactGoal = goal;
+      }
+      // The spring owns the rest of this direction once its threshold is met.
+      if (gesture.committed) return;
+      if (reducedMotion) {
+        gesture.committed = true;
+        springMobileCompact(goal);
+        return;
+      }
+      gesture.distance += Math.abs(delta);
+      const threshold = Math.max(1, mobileSpace("--layout-mobile-page-gutter", 20));
+      const directProgress = Math.min(1, gesture.distance / threshold);
+      mobileCompactPhase = gesture.originPhase + (goal - gesture.originPhase) * MOBILE_SCROLL_DIRECT_FRACTION * directProgress;
+      paintMobile();
+      if (directProgress === 1) {
+        gesture.committed = true;
+        springMobileCompact(goal);
       }
     };
     mobileExpandRef.current = () => {
@@ -387,6 +511,8 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       mobileControls.clear();
     };
     const clearMobileFloating = (immediate = false) => {
+      resetMobileScrollGesture();
+      mobileHybridReady = false;
       mobileRun += 1;
       mobileGoal = false;
       mobileFloating = false;
@@ -450,9 +576,17 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       const bottom = mobileBottomRef.current;
       if (!bottom || !controls.length) return;
       const viewport = window.visualViewport;
-      const inset = Number.parseFloat(getComputedStyle(bottom).bottom) || mobileSpace("--layout-mobile-page-gutter", 20);
       bottom.style.left = ((viewport?.offsetLeft ?? 0) + ((viewport?.width ?? window.innerWidth) - bottom.offsetWidth) / 2) + "px";
-      bottom.style.top = ((viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - inset - bottom.offsetHeight) + "px";
+      const focused = document.activeElement;
+      const editableFocused = focused instanceof HTMLElement && (focused.isContentEditable || focused.matches("input, textarea, select"));
+      if (viewport && (Math.abs(viewport.scale - 1) > 0.001 || editableFocused)) {
+        const inset = Number.parseFloat(getComputedStyle(bottom).bottom) || mobileSpace("--space-sm", 8);
+        bottom.style.top = (viewport.offsetTop + viewport.height - inset - bottom.offsetHeight) + "px";
+      } else {
+        // Let the browser compositor anchor normal browsing to CSS bottom;
+        // toolbar-chrome viewport updates must not become discrete JS jumps.
+        bottom.style.removeProperty("top");
+      }
     };
     const finishMobileExit = () => {
       if (!mobileFloating || mobileGoal) return;
@@ -541,11 +675,18 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
         paintMobile();
         return;
       }
-      if (mobileFloating && mobileGoal === visible && !immediate) { paintMobile(); return; }
+      if (mobileFloating && mobileGoal === visible) {
+        mover.inert = visible || mobileNavigationLeaving;
+        bottom.inert = !visible || mobileNavigationLeaving;
+        paintMobile();
+        return;
+      }
       const entering = visible && !mobileGoal;
+      resetMobileScrollGesture();
       mobileRun += 1;
       mobileGoal = visible;
       if (entering) {
+        mobileHybridReady = false;
         mobileCompactAnimation?.stop();
         mobileCompactAnimation = null;
         mobileCompactPhase = 0;
@@ -1049,18 +1190,37 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        const scrollDelta = window.scrollY - mobileLastScrollY;
-        mobileLastScrollY = window.scrollY;
-        if (!desktop.matches && Math.abs(scrollDelta) > 1) {
-          if (mobileGoal) setMobileCompact(scrollDelta > 0);
+        const scrollY = window.scrollY;
+        const scrollDelta = scrollY - mobileLastScrollY;
+        if (desktop.matches) {
+          mobileLastScrollY = scrollY;
+        } else if (mobileScrollInputBlocked || (window.visualViewport && Math.abs(window.visualViewport.scale - 1) > 0.001)) {
+          mobileLastScrollY = scrollY;
+          scheduleMobileScrollEnd();
+        } else if (Math.abs(scrollDelta) > 1) {
+          // Keep subpixel movement until the accumulated distance is accepted.
+          mobileLastScrollY = scrollY;
+          if (mobileGoal && mobileHybridReady && mobilePillReady && !mobileButtonsMoving() && !mobileNavigationLeaving) followMobileScroll(scrollDelta);
+          else if (mobileGoal) setMobileCompact(scrollDelta > 0);
           else mobileCompactGoal = scrollDelta > 0 ? 1 : 0;
         }
+        if (!desktop.matches) scheduleMobileScrollEnd();
         if (browserRestoring && desktop.matches) fadeBrowserToolbar();
         if ((journey?.reverse || journey?.historyBack) && returnFinished) releaseHomeReturn();
         evaluate(browserRestoring, browserRestoring);
       });
     };
     const onResize = () => {
+      const layoutWidth = document.documentElement.clientWidth;
+      const desktopMatch = desktop.matches;
+      const mobileHeightOnly = !desktopMatch && !previousDesktopMatch && layoutWidth === mobileLayoutWidth;
+      mobileLayoutWidth = layoutWidth;
+      previousDesktopMatch = desktopMatch;
+      if (mobileHeightOnly) {
+        paintMobile();
+        return;
+      }
+      resetMobileScrollGesture(true);
       if (departing) recover();
       stackLeaving = false;
       startStack(toolbarConfig.current.isWorkPage, true);
@@ -1069,6 +1229,41 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     };
     const onVisualViewportChange = () => {
       if (!desktop.matches) paintMobile();
+    };
+    const onMobileFocusChange = () => {
+      if (!desktop.matches) {
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && (focused.isContentEditable || focused.matches("input, textarea, select"))) {
+          mobileScrollInputBlocked = true;
+          resetMobileScrollGesture(true);
+        } else if (!mobileTouchActive) {
+          mobileScrollInputBlocked = false;
+          mobileLastScrollY = window.scrollY;
+        }
+        paintMobile();
+      }
+    };
+    const onMobileTouchStart = (event: TouchEvent) => {
+      if (desktop.matches) return;
+      mobileTouchActive = event.touches.length > 0;
+      const target = event.target instanceof Element ? event.target : null;
+      // Ordinary image/link touches can still scroll the page. Only controls
+      // with their own interaction and multi-touch suspend page tracking.
+      mobileScrollInputBlocked = event.touches.length !== 1 || Boolean(target?.closest(
+        '[data-mobile-toolbar-bottom], [role="dialog"], input, textarea, select, [contenteditable="true"]'
+      ));
+      if (mobileScrollInputBlocked) {
+        resetMobileScrollGesture(true);
+        paintMobile();
+      }
+    };
+    const onMobileTouchEnd = (event: TouchEvent) => {
+      mobileTouchActive = event.touches.length > 0;
+      if (!desktop.matches && !mobileTouchActive) scheduleMobileScrollEnd();
+    };
+    const onMobileTouchCancel = (event: TouchEvent) => {
+      mobileTouchActive = event.touches.length > 0;
+      if (!desktop.matches && !mobileTouchActive) finishMobileScrollGesture();
     };
     const prepareHomeSlot = () => {
       if (!departing || activeRoute !== journey?.target) return;
@@ -1083,6 +1278,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     };
     const onRestored = () => {
       if (!desktop.matches) {
+        resetMobileScrollGesture(true);
         mobileNavigationLeaving = false;
         evaluate(true, isBrowserNavigation());
         return;
@@ -1114,6 +1310,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     routeChangedRef.current = (pathname) => {
       pathname = pathname.replace(/\/+$/, "") || "/";
       const routeChanged = activeRoute !== pathname;
+      if (routeChanged) resetMobileScrollGesture(true);
       activeRoute = pathname;
       if (!desktop.matches) {
         departing = false;
@@ -1181,6 +1378,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     const onNavigationStart = (event: Event) => {
       stopRestoration();
       if (!desktop.matches) {
+        resetMobileScrollGesture(true);
         const request = (event as CustomEvent<{ scroll?: { y: number } }>).detail;
         mobileTopToTop = !mobileGoal && slot.getBoundingClientRect().bottom > 0 && (request.scroll?.y ?? 0) <= 0;
         mobileNavigationLeaving = true;
@@ -1260,6 +1458,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
 
     const onBrowserNavigation = () => {
       if (!desktop.matches) {
+        resetMobileScrollGesture(true);
         mobileNavigationLeaving = false;
         if (mobileFloating) moveMobile(false, true);
         startStack(toolbarConfig.current.isWorkPage, true);
@@ -1308,10 +1507,16 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     window.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("click", onLinkClick, true);
     window.addEventListener("scroll", onScroll, { passive: true });
+    document.addEventListener("scrollend", finishMobileScrollGesture);
+    document.addEventListener("touchstart", onMobileTouchStart, { passive: true, capture: true });
+    document.addEventListener("touchend", onMobileTouchEnd, { passive: true, capture: true });
+    document.addEventListener("touchcancel", onMobileTouchCancel, { passive: true, capture: true });
     window.addEventListener("resize", onResize);
     desktop.addEventListener("change", onResize);
     window.visualViewport?.addEventListener("resize", onVisualViewportChange);
     window.visualViewport?.addEventListener("scroll", onVisualViewportChange);
+    document.addEventListener("focusin", onMobileFocusChange);
+    document.addEventListener("focusout", onMobileFocusChange);
     window.addEventListener("app:scroll-restored", onRestored);
     window.addEventListener("app:navigation-start", onNavigationStart);
 
@@ -1336,10 +1541,16 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       window.cancelAnimationFrame(returnFrame);
       window.cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
+      document.removeEventListener("scrollend", finishMobileScrollGesture);
+      document.removeEventListener("touchstart", onMobileTouchStart, true);
+      document.removeEventListener("touchend", onMobileTouchEnd, true);
+      document.removeEventListener("touchcancel", onMobileTouchCancel, true);
       window.removeEventListener("resize", onResize);
       desktop.removeEventListener("change", onResize);
       window.visualViewport?.removeEventListener("resize", onVisualViewportChange);
       window.visualViewport?.removeEventListener("scroll", onVisualViewportChange);
+      document.removeEventListener("focusin", onMobileFocusChange);
+      document.removeEventListener("focusout", onMobileFocusChange);
       window.removeEventListener("app:scroll-restored", onRestored);
       window.removeEventListener("app:navigation-start", onNavigationStart);
       unsubscribe();
