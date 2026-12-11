@@ -26,7 +26,7 @@ const DOCK_TAIL_RETURN_SPEED = 1.5;
 const GALLERY_DELAY_MS = 60;
 const MOBILE_CONTROL_SIZE = 44;
 const MOBILE_COMPACT_CONTROL_SIZE = 24;
-const MOBILE_SCROLL_DIRECT_FRACTION = 0.2;
+const MOBILE_SCROLL_DIRECT_FRACTION = 0.4;
 const MOBILE_SCROLL_IDLE_MS = 180;
 
 function dockApproach(from: number, goal: number) {
