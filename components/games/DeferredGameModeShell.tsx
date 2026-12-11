@@ -47,6 +47,7 @@ export function DeferredGameModeShell({ ref, ...props }: ShellProps & { ref: Ref
   useImperativeHandle(ref, () => ({ ensureReady }), [ensureReady]);
   return Runtime ? <Runtime {...props} /> : (
     <GameFrame label="Pixel Perfect">
+      {null}
       {/* Debug: <button className={styles.testWinButton} type="button" disabled>{PIXEL_PERFECT_COPY.testWin}</button> */}
     </GameFrame>
   );
