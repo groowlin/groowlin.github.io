@@ -1,0 +1,147 @@
+/* Frozen PortfolioMotionDemo snapshot from 2473cc21c57f7e624ae03e46673d234aa5da33b8. Never synchronize with production UI; update only by an explicit demo-specific request.
+ * Source: app/globals.css. Only the CSS-variable dependency closure and inherited baseline are captured.
+ * Root rem equivalents are frozen to 16px; font bytes are private to this snapshot.
+ */
+.root {
+  --font-family-sans: var(--portfolio-motion-demo-font),
+    ui-sans-serif,
+    system-ui,
+    sans-serif,
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Segoe UI Symbol",
+    "Noto Color Emoji";
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 700;
+  --font-weight-heavy: 800;
+  --font-size-body: 16px;
+  --font-size-caption: 14px;
+  --line-height-base: 1.5;
+  --line-height-reading: 1.65;
+  --line-height-caption: 20px;
+  --letter-spacing-base: 0.03em;
+  --space-0: 0;
+  --space-2xs: 4px;
+  --space-sm: 8px;
+  --space-md: 9.6px;
+  --space-lg: 16px;
+  --space-xl: 20.8px;
+  --space-2xl: 24px;
+  --space-3xl: 32px;
+  --space-4xl: 48px;
+  --page-max-width: 672px;
+  --radius-md: 10px;
+  --radius-xl: 24px;
+  --radius-home-preview: 22px;
+  --radius-home-top-card: 40px;
+  --radius-home-avatar: 50px;
+  --layout-main-padding-top: 96px;
+  --layout-main-padding-bottom: 200px;
+  --layout-main-padding-x: 32px;
+  --layout-content-gap: 32px;
+  --layout-mobile-main-padding-top: 40px;
+  --layout-mobile-surface-padding-x: var(--space-lg);
+  --layout-mobile-content-padding-x: var(--space-3xl);
+  --layout-mobile-content-inset: calc(
+    var(--layout-mobile-content-padding-x) - var(--layout-mobile-surface-padding-x)
+  );
+  --layout-header-gap: 4px;
+  --rhythm-title-block-top: 60px;
+  --rhythm-title-block-bottom: 40px;
+  --layout-preview-size: 484px;
+  --layout-inner-min-width: 512px;
+  --home-left-column-width: 405px;
+  --home-section-gap: 60px;
+  --home-tabs-gap: 20px;
+  --home-tabs-to-list-gap: 60px;
+  --home-top-card-to-tabs-gap: 80px;
+  --home-section-title-gap: 40px;
+  --home-item-gap: 8px;
+  --home-meta-gap: 7px;
+  --home-micro-gap: 5px;
+  --home-top-card-padding: 20px;
+  --home-font-size-md: 16px;
+  --home-font-size-lg: 18px;
+  --home-line-height-tight: 19px;
+  --home-icon-size: 18px;
+  --home-arrow-size: 27px;
+  --home-avatar-size: 64px;
+  --home-root-gap: 54px;
+  --home-item-padding-y: 16px;
+  --home-item-hover-padding-y: 14px;
+  --home-item-padding-x: 18px;
+  --home-bubble-radius: 18px;
+  --color-black: #000000;
+  --color-white: #ffffff;
+  --color-gray-700: #71717a;
+  --color-gray-500: #a1a1aa;
+  --color-gray-400: #d4d4d8;
+  --color-gray-250: #eeeff2;
+  --color-gray-50: #f4f4f6;
+  --color-gray-40: #f4f4f5;
+  --color-gray-35: #f5f5f5;
+  --color-gray-25: #fafafa;
+  --color-accent-blue: #339CFF;
+  --white-90: rgba(255, 255, 255, 0.9);
+  --white-50: rgba(255, 255, 255, 0.5);
+  --white-25: rgba(255, 255, 255, 0.25);
+  --white-20: rgba(255, 255, 255, 0.2);
+  --black-08: rgba(0, 0, 0, 0.08);
+  --brand-shadow-07: rgba(111, 111, 116, 0.07);
+  --brand-shadow-40: rgba(53, 53, 79, 0.4);
+  --brand-shadow-10: rgba(53, 53, 79, 0.1);
+  --text-primary: var(--color-black);
+  --text-muted: var(--color-gray-700);
+  --text-light: var(--color-gray-500);
+  --line-muted: var(--color-gray-250);
+  --line-hover: var(--color-gray-400);
+  --bg-page: var(--color-white);
+  --surface-glass-border: var(--color-gray-50);
+  --surface-glass-start: var(--color-white);
+  --surface-glass-end: var(--color-gray-25);
+  --home-top-card-bg: var(--color-gray-35);
+  --home-text-primary: var(--color-black);
+  --home-text-secondary: var(--color-gray-500);
+  --home-radius-preview-media: var(--radius-home-preview);
+  --home-top-card-radius: var(--radius-home-top-card);
+  --home-avatar-radius: var(--radius-home-avatar);
+  --home-top-card-width: 340px;
+  --home-top-card-content-gap: 12px;
+  --home-top-card-subtitle-gap: 7px;
+  --home-top-card-icon-gap: 9px;
+  --home-top-card-text-primary: var(--home-text-primary);
+  --home-rounding-compensation: var(--home-top-card-radius);
+  color: var(--text-primary);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
+  letter-spacing: var(--letter-spacing-base);
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+.root,
+.root * {
+  box-sizing: border-box;
+}
+
+@media (max-width: 767px) {
+  .root {
+    --layout-content-gap: 24px;
+    --layout-mobile-main-padding-top: 32px;
+    --rhythm-title-block-top: 32px;
+    --rhythm-title-block-bottom: 24px;
+    --home-item-gap: 8px;
+    --home-meta-gap: 6px;
+    --home-micro-gap: 4px;
+    --home-item-padding-y: 8px;
+    --home-item-hover-padding-y: 12px;
+    --home-top-card-padding: 16px;
+    --home-top-card-subtitle-gap: 6px;
+    --home-top-card-icon-gap: 8px;
+    --home-top-card-to-tabs-gap: var(--space-3xl);
+    --home-tabs-to-list-gap: var(--space-3xl);
+  }
+}

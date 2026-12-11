@@ -1,0 +1,22 @@
+.contacts {
+  --contact-button-size: 36px;
+  position: absolute;
+  top: calc((44px - var(--contact-button-size)) / 2);
+  left: calc(44px + var(--space-sm));
+  display: flex;
+  gap: var(--space-sm);
+  visibility: hidden;
+}
+
+.contacts > div {
+  position: relative;
+  flex: none;
+  width: var(--contact-button-size);
+  height: var(--contact-button-size);
+}
+
+.button {
+  --round-button-size: var(--contact-button-size);
+  display: block;
+  text-decoration: none;
+}

@@ -7,6 +7,8 @@ pnpm install
 pnpm dev
 ```
 
+`pnpm dev` uses Turbopack (`next dev`). Next.js 16.4.6 includes the React runtime fix for stack overflow in async debug traversal ([React PR #35612](https://github.com/react/react/pull/35612)). Production builds use `pnpm build`. `agentRules: false` preserves the repository's manually maintained agent instructions.
+
 ## Checks
 
 Run checks and existing relevant tests only for changes that can affect the build, as specified in `AGENTS.md` sections 9–10. Documentation-only and UI changes do not trigger typecheck, lint, build, tests, browser smoke tests, or visual inspection. A commit, PR, delivery, or deployment is not an additional trigger.

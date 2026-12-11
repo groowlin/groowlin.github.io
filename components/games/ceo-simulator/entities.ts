@@ -19,11 +19,15 @@ export type GameEntity = HumanEntity | RobotEntity;
 export function emptyPushCycle(): PushCycle {
   return { remaining: 0, phase: "idle", phaseRemaining: 0, targetId: null, zoneId: null, direction: 1 };
 }
-export function createHumans(bounds: CharacterBounds, getTuning?: () => CeoRuntimeTuning): HumanEntity[] {
-  return Array.from({ length: GAME_CONFIG.humanCount }, (_, index) => ({
-    id: `human-${index}`, slot: index, type: "human", role: null, assignedZoneId: null, returningToMarket: false, displacedAt: null,
-    controller: new CharacterController(index, bounds, GAME_CONFIG.humanCount, getTuning),
-  }));
+export function createHumans(bounds: CharacterBounds, getTuning: () => CeoRuntimeTuning, startIndex = 0, population: number = GAME_CONFIG.humanCount): HumanEntity[] {
+  return Array.from({ length: population - startIndex }, (_, offset) => {
+    const index = startIndex + offset;
+    const slot = index < GAME_CONFIG.humanCount ? index : index + GAME_CONFIG.robotCount;
+    return {
+      id: `human-${index}`, slot, type: "human", role: null, assignedZoneId: null, returningToMarket: false, displacedAt: null,
+      controller: new CharacterController(index, bounds, population, getTuning),
+    };
+  });
 }
 export function createRobots(bounds: CharacterBounds, startIndex = 0, count: number = GAME_CONFIG.robotCount, getTuning?: () => CeoRuntimeTuning): RobotEntity[] {
   return Array.from({ length: Math.max(0, Math.min(count, GAME_CONFIG.robotCount - startIndex)) }, (_, offset) => {

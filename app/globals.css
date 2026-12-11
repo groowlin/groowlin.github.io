@@ -15,6 +15,7 @@
     sans-serif;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
+  --font-weight-semibold: 600;
   --font-weight-bold: 700;
   --font-weight-heavy: 800;
   --font-size-body: 1rem;
@@ -125,9 +126,11 @@
   --white-90: rgba(255, 255, 255, 0.9);
   --white-85: rgba(255, 255, 255, 0.85);
   --white-82: rgba(255, 255, 255, 0.82);
+  --white-80: rgba(255, 255, 255, 0.8);
   --white-75: rgba(255, 255, 255, 0.75);
   --white-50: rgba(255, 255, 255, 0.5);
   --white-42: rgba(255, 255, 255, 0.42);
+  --white-40: rgba(255, 255, 255, 0.4);
   --white-25: rgba(255, 255, 255, 0.25);
   --white-20: rgba(255, 255, 255, 0.2);
   --white-14: rgba(255, 255, 255, 0.14);

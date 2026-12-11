@@ -47,10 +47,12 @@ export async function getHomeWorkEntries(): Promise<HomeWorkEntry[]> {
   const published = await getPublishedWorkFrontmatters();
 
   return published.map((item) => ({
-    label: item.title,
+    label: item.homeDisplay?.title ?? item.title,
+    homeDisplay: item.homeDisplay,
     subtitle: item.subtitle,
     href: `/work/${item.slug}`,
     preview: hydrateHomePreview(item.preview),
+    previewTitle: item.previewTitle,
     previewCaption: item.previewCaption ?? (
       item.shortSummary?.paragraphs
         .map((paragraph) => paragraph.trim().split(/\r?\n/))

@@ -147,7 +147,7 @@ export const scrollRestorationScript = `
 
     hasStartedRestore = true;
 
-    if (isHistoryNavigation) {
+    if (navigationType !== "reload") {
       finishRestore();
       return;
     }

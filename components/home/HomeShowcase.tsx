@@ -34,6 +34,7 @@ import {
 } from "framer-motion/dom";
 import { createPortal } from "react-dom";
 import { PageRevealSequence } from "@/components/motion/PageRevealSequence";
+import { useNavigationLifecycle } from "@/components/navigation/NavigationLifecycleProvider";
 import { MediaPlaceholderView } from "@/components/media/MediaPlaceholder";
 import { getCaseSlugFromHref, getCurrentPath, trackMetricaGoal } from "@/lib/analytics/yandex-metrica";
 import { type HomePreview, type HomeShowcaseEntry, type HomeShowcaseTab } from "@/lib/content/types";
@@ -41,15 +42,7 @@ import styles from "@/components/home/home-showcase.module.css";
 
 // Общепринятые аббревиатуры; Portfolio сохраняет ER / FA (feature adoption) / CD (content Depth).
 // Определения — в portfolio-case-json-structure.md.
-const HOME_METRIC_LABELS: Record<string, readonly string[]> = {
-  portfoliocase: ["ER", "FA", "CD"],
-  globus: ["CR", "RR D30", "NPS"],
-  medicine: ["CR", "CSAT", "AOV"],
-  familia: ["RR D30"],
-  goldenapple: ["CR", "RR D7"],
-  zvuk: ["RR D7", "NU"],
-  vk: ["TCT"]
-};
+import { HOME_METRIC_LABELS } from "@/lib/content/work-metric-labels";
 
 function HomeMetrics({ href }: { href: string }) {
   return (HOME_METRIC_LABELS[getCaseSlugFromHref(href) ?? ""] ?? []).map((label) => (
@@ -169,31 +162,27 @@ const OUTGOING_TEXT_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 const HomePreviewFrame = forwardRef<HTMLDivElement, {
   media: HomePreview;
   planned: boolean;
+  title?: string;
   caption?: string;
+  metrics: readonly string[];
   reducedMotion: boolean;
-}>(function HomePreviewFrame({ media, planned, caption, reducedMotion }, ref) {
+}>(function HomePreviewFrame({ media, planned, title, caption, metrics, reducedMotion }, ref) {
   const contentRef = useRef<HTMLDivElement>(null);
+  const captionPlacementRef = useRef<HTMLDivElement>(null);
   const isPresent = useIsPresent();
-  const presentRef = useRef(isPresent);
-  const mediaOpacity = useMotionValue(0);
-  const [captionReady, setCaptionReady] = useState(false);
-  const [captionBounds, setCaptionBounds] = useState<{ top: number; left: number; width: number } | null>(null);
-
-  useLayoutEffect(() => {
-    presentRef.current = isPresent;
-    // Presence can revive the same keyed frame before its exit finishes.
-    // Each entry must pass the current surface's visibility gate again.
-    setCaptionReady(false);
-    return () => { presentRef.current = false; };
-  }, [isPresent]);
+  const [captionSize, setCaptionSize] = useState({ width: 0, height: 0 });
+  const [captionBounds, setCaptionBounds] = useState<{ top: number; left: number; width: number; portrait: boolean; mediaShift: number; mediaHeight: number } | null>(null);
 
   useLayoutEffect(() => {
     const content = contentRef.current;
     const surface = content?.querySelector<HTMLElement>("[aria-label$=' media']");
     if (!content || !surface || !caption || planned) return;
     const measure = () => {
-      const next = { top: surface.offsetTop + surface.offsetHeight, left: surface.offsetLeft, width: surface.offsetWidth };
-      setCaptionBounds((previous) => previous?.top === next.top && previous.left === next.left && previous.width === next.width ? previous : next);
+      const portrait = surface.offsetHeight > surface.offsetWidth;
+      const next = portrait
+        ? { top: surface.offsetTop + surface.offsetHeight / 2, left: surface.offsetWidth, width: content.offsetWidth - surface.offsetWidth, portrait, mediaShift: -surface.offsetLeft, mediaHeight: surface.offsetHeight }
+        : { top: surface.offsetTop + surface.offsetHeight, left: surface.offsetLeft, width: surface.offsetWidth, portrait, mediaShift: 0, mediaHeight: surface.offsetHeight };
+      setCaptionBounds((previous) => previous?.top === next.top && previous.left === next.left && previous.width === next.width && previous.portrait === next.portrait && previous.mediaShift === next.mediaShift && previous.mediaHeight === next.mediaHeight ? previous : next);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -202,55 +191,83 @@ const HomePreviewFrame = forwardRef<HTMLDivElement, {
     return () => observer.disconnect();
   }, [caption, planned]);
 
-  const showCaption = captionReady && isPresent;
+  useLayoutEffect(() => {
+    const placement = captionPlacementRef.current;
+    if (!placement) return;
+    const measure = () => {
+      const next = { width: placement.offsetWidth, height: placement.offsetHeight };
+      setCaptionSize((previous) => previous.width === next.width && previous.height === next.height ? previous : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(placement);
+    return () => observer.disconnect();
+  }, [caption, title, planned, captionBounds?.portrait]);
+
+  const showCaption = isPresent;
+  const portrait = captionBounds?.portrait ?? false;
+  const mediaTargetX = portrait ? captionBounds?.mediaShift ?? 0 : 0;
+  const mediaTargetY = captionBounds && !portrait ? -captionSize.height / 2 : 0;
   return (
-    <div
-      ref={ref}
-      className={styles.previewMediaFrame}
-    >
-      <motion.div
-        ref={contentRef}
-        className={styles.previewMediaContent}
-        style={{ opacity: mediaOpacity }}
-        variants={{
-          initial: reducedMotion ? { opacity: 0 } : { opacity: 0, filter: planned ? "blur(0px)" : "blur(10px)", scale: 0.97 },
-          visible: reducedMotion ? { opacity: 1 } : { opacity: 1, filter: "blur(0px)", scale: 1 },
-          exit: reducedMotion ? { opacity: 0 } : { opacity: 0, filter: planned ? "blur(0px)" : "blur(10px)", scale: 0.97 }
-        }}
-        initial="initial"
-        animate="visible"
-        exit="exit"
-        transition={reducedMotion ? { duration: 0.18 } : { type: "spring", duration: 0.6, bounce: 0 }}
-        onUpdate={(latest) => {
-          if (presentRef.current && typeof latest.opacity === "number" && latest.opacity >= 0.98) setCaptionReady(true);
-        }}
-        onAnimationComplete={(definition) => {
-          if (definition === "visible" && presentRef.current && mediaOpacity.get() >= 0.98) setCaptionReady(true);
-        }}
+    <div ref={ref} className={styles.previewMediaFrame}>
+      <div
+        className={styles.previewMediaMovement}
+        style={{ transform: `translate3d(${mediaTargetX}px, ${mediaTargetY}px, 0)` }}
       >
-        <MediaPlaceholderView
-          media={media}
-          variant="homePreview"
-          className={[styles.previewCard, planned && styles.plannedPreviewCard].filter(Boolean).join(" ")}
-          frame="square"
-          fit="contain"
-        />
-      </motion.div>
-      {caption && !planned && captionBounds ? (
-        <motion.p
-          className={styles.previewCaption}
-          style={{ ...captionBounds, willChange: reducedMotion ? "auto" : "transform, opacity" }}
-          transformTemplate={reducedMotion ? undefined : ({ y = 0 }) => `translate3d(0, ${typeof y === "number" ? `${y}px` : y}, 0)`}
-          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
-          animate={reducedMotion ? { opacity: showCaption ? 1 : 0 } : { opacity: showCaption ? 1 : 0, y: showCaption ? 0 : isPresent ? 8 : 2 }}
-          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 2 }}
-          transition={reducedMotion || !showCaption ? { duration: 0.18 } : {
-            y: { type: "tween", duration: 0.9, delay: 0.04, ease: EXPRESSIVE_EASING },
-            opacity: { type: "tween", duration: 0.9, delay: 0.04, ease: [0.4, 0, 0.2, 1] }
+        <motion.div
+          ref={contentRef}
+          className={styles.previewMediaContent}
+          variants={{
+            initial: reducedMotion ? { opacity: 0 } : { opacity: 0, filter: planned ? "blur(0px)" : "blur(10px)", scale: 0.97 },
+            visible: reducedMotion ? { opacity: 1 } : { opacity: 1, filter: "blur(0px)", scale: 1 },
+            exit: reducedMotion ? { opacity: 0 } : { opacity: 0, filter: planned ? "blur(0px)" : "blur(10px)", scale: 0.97 }
           }}
+          initial="initial"
+          animate="visible"
+          exit="exit"
+          transition={reducedMotion ? { duration: 0.18 } : { type: "spring", duration: 0.6, bounce: 0 }}
         >
-          {caption}
-        </motion.p>
+          <MediaPlaceholderView
+            media={media}
+            variant="homePreview"
+            className={[styles.previewCard, planned && styles.plannedPreviewCard].filter(Boolean).join(" ")}
+            frame="square"
+            fit="contain"
+          />
+        </motion.div>
+      </div>
+      {caption && !planned && captionBounds ? (
+        <div
+          ref={captionPlacementRef}
+          className={[styles.previewCaptionPlacement, captionBounds.portrait && styles.previewCaptionPlacementPortrait].filter(Boolean).join(" ")}
+          style={{ top: captionBounds.top, left: captionBounds.left, width: captionBounds.portrait ? undefined : captionBounds.width }}
+        >
+          <motion.div
+            className={styles.previewCaption}
+            style={{ top: mediaTargetY, willChange: reducedMotion ? "auto" : "transform, opacity" }}
+            transformTemplate={reducedMotion ? undefined : ({ y = 0 }) => `translate3d(0, ${typeof y === "number" ? `${y}px` : y}, 0)`}
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            animate={reducedMotion ? { opacity: showCaption ? 1 : 0 } : { opacity: showCaption ? 1 : 0, y: showCaption ? 0 : isPresent ? 8 : 2 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 2 }}
+            transition={reducedMotion || !showCaption ? { duration: 0.18 } : {
+              y: { type: "tween", duration: 0.9, delay: 0.32, ease: EXPRESSIVE_EASING },
+              opacity: { type: "tween", duration: 0.9, delay: 0.32, ease: [0.4, 0, 0.2, 1] }
+            }}
+          >
+            {title ? <h3 className={styles.previewTitle}>{title}</h3> : null}
+            <p className={styles.previewDescription}>{caption}</p>
+            {metrics.length ? (
+              <ul className={styles.previewMetrics} aria-label="Метрики кейса">
+                {metrics.map((metric) => (
+                  <li className={styles.previewMetric} key={metric}>
+                    <span className={styles.metricGrowthIcon} aria-hidden="true" />
+                    {metric}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </motion.div>
+        </div>
       ) : null}
     </div>
   );
@@ -580,6 +597,12 @@ interface HomeShowcaseProps {
 }
 
 export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
+  const { isNavigationPending, subscribeNavigationPending } = useNavigationLifecycle();
+  const navigationPending = useSyncExternalStore(
+    subscribeNavigationPending,
+    isNavigationPending,
+    () => false
+  );
   const isHydrated = useSyncExternalStore(
     subscribeToHydration,
     getHydratedSnapshot,
@@ -1058,6 +1081,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
   }, []);
 
   const isItemRevealReady = useCallback((index: number) => {
+    if (isNavigationPending()) return false;
     const item = itemInteractionRefs.current[index];
     const activePane = activePaneKeyRef.current ? paneRefs.current.get(activePaneKeyRef.current) : null;
     if (!item || !activePane?.contains(item)) return false;
@@ -1066,7 +1090,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
 
     const revealState = revealTarget.dataset.pageRevealState;
     return revealState === "ready" || revealState === "instant";
-  }, []);
+  }, [isNavigationPending]);
 
   const syncPreviewPosition = useCallback(() => {
     const list = listWrapRef.current;
@@ -1129,7 +1153,9 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
 
     return {
       isPlannedPreview,
+      previewTitle: isPlannedPreview ? undefined : entry.previewTitle,
       previewCaption: isPlannedPreview ? undefined : entry.previewCaption,
+      metrics: isPlannedPreview ? [] : HOME_METRIC_LABELS[getCaseSlugFromHref(entry.href) ?? ""] ?? [],
       kind: entry.preview.kind,
       src: entry.preview.src,
       aspectRatio: entry.preview.src ? entry.preview.aspectRatio : "2 / 1",
@@ -1237,6 +1263,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
   }
 
   function isActivePaneEvent(element: Element) {
+    if (isNavigationPending()) return false;
     const key = activePaneKeyRef.current;
     const pane = key ? paneRefs.current.get(key) : null;
     return Boolean(pane?.contains(element));
@@ -1260,7 +1287,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
     clientY: number,
     rect: DOMRect | null = getItemInteractionRect(index)
   ) {
-    if (!canHover || shouldReduceMotion) return;
+    if (isNavigationPending() || !canHover || shouldReduceMotion) return;
 
     let nx = 0;
     let ny = 0;
@@ -1362,7 +1389,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
     closeIndex();
   }
 
-  function resetActiveCase() {
+  const resetActiveCase = useCallback(() => {
     cancelCloseIndex();
     cancelAllTextMotion();
     activeIndexRef.current = null;
@@ -1374,7 +1401,17 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
     setPreviewIndex(null);
     setHighlightState(null);
     resetPointerMotion();
-  }
+  }, [cancelCloseIndex, cancelAllTextMotion, resetPointerMotion]);
+
+  useLayoutEffect(() => {
+    if (!navigationPending) return;
+    hoverSuppressedRef.current = true;
+    setPreviewSuppressed(true);
+    paneRefs.current.forEach((pane) => {
+      pane.dataset.homeHoverSuppressed = "true";
+    });
+    resetActiveCase();
+  }, [navigationPending, resetActiveCase]);
 
   function animateTabUnderline(nextIndex: number) {
     const tabsNode = tabsRef.current;
@@ -1403,6 +1440,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
   }
 
   function selectTab(nextIndex: number) {
+    if (isNavigationPending()) return;
     if (!indexedTabs[nextIndex]) return;
     hoverSuppressedRef.current = true;
     setPreviewSuppressed(true);
@@ -1489,6 +1527,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
   }
 
   function onListRevealTargetReady(target: HTMLElement) {
+    if (isNavigationPending()) return;
     const rawIndex = target.dataset.homeShowcaseIndex;
     if (rawIndex === undefined) return;
 
@@ -1793,7 +1832,10 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
 
               {Array.from(activeTab.sections.flatMap((section) => section.items).reduce((groups, { entry, index }) => {
                 if (entry.kind === "game") return groups;
-                const year = entry.subtitle.split("·")[0].trim();
+                const year = entry.subtitle
+                  .split("·")
+                  .map((part) => part.trim())
+                  .find((part) => /^\d{4}(?:\s*[-–—]\s*\d{4})?$/.test(part)) ?? "";
                 groups.set(year, [...(groups.get(year) ?? []), index]);
                 return groups;
               }, new Map<string, number[]>())).map(([year, indices]) => (
@@ -1999,7 +2041,15 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
                               >
                                 <span className={styles.itemLabel}>{entry.label}</span>
                                 <span className={styles.itemMeta}>
-                                  <HomeMetrics href={entry.href} />
+                                  {entry.homeDisplay ? (
+                                    <>
+                                      {entry.homeDisplay.product}
+                                      <span className={styles.metric}>
+                                        <span className={styles.metricGrowthIcon} aria-hidden="true" />
+                                        {entry.homeDisplay.primaryMetric}
+                                      </span>
+                                    </>
+                                  ) : <HomeMetrics href={entry.href} />}
                                 </span>
                               </span>
                               {entry.stickerSrcs?.length ? (
@@ -2040,7 +2090,7 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
         </div>
       </div>
 
-      {portalTarget && !previewSuppressed &&
+      {portalTarget && !navigationPending && !previewSuppressed &&
         createPortal(
           <AnimatePresence>
             {canHover && activeIndex !== null && previewMedia?.src && previewLeft !== null && (
@@ -2065,7 +2115,9 @@ export function HomeShowcase({ title, tabs }: HomeShowcaseProps) {
                         key={previewMedia.isPlannedPreview ? "planned-globus-preview" : previewIndex ?? -1}
                         media={previewMedia}
                         planned={previewMedia.isPlannedPreview}
+                        title={previewMedia.previewTitle}
                         caption={previewMedia.previewCaption}
+                        metrics={previewMedia.metrics}
                         reducedMotion={Boolean(shouldReduceMotion)}
                       />
                     </AnimatePresence>

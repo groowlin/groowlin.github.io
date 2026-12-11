@@ -1,0 +1,342 @@
+/* Frozen PortfolioMotionDemo snapshot from 2473cc21c57f7e624ae03e46673d234aa5da33b8. Never synchronize with production UI; update only by an explicit demo-specific request.
+ * Source: components/sections/work-short-summary-toggle.module.css.
+ * Rem units are frozen to their original 16px root equivalents.
+ */
+.segmentedControl {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(2, 36px);
+  column-gap: 8px;
+  align-items: center;
+  align-content: center;
+  width: max-content;
+  max-width: 100%;
+  height: 40px;
+  overflow: visible;
+  padding: 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  font-family: inherit;
+  letter-spacing: 0;
+  will-change: transform;
+}
+
+.segmentShell {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--surface-glass-border);
+  border-radius: 14px;
+  background: #f5f5f5;
+  box-shadow: none;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.segmentThumb {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 36px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 12px;
+  background: #339cff;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.segmentTab {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
+  pointer-events: none;
+}
+
+.segmentedControl:focus-visible {
+  outline: 2px solid var(--line-hover);
+  outline-offset: -2px;
+}
+
+.segmentIcon {
+  width: 20px;
+  height: 20px;
+  max-width: 20px;
+  max-height: 20px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.segmentTabFull .segmentIcon {
+  filter: none;
+}
+
+.segmentTabShort .segmentIcon {
+  filter: none;
+}
+
+.desktopActiveMask {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: 14px;
+  pointer-events: none;
+  will-change: clip-path;
+}
+
+.desktopActiveTrack {
+  display: grid;
+  grid-template-columns: repeat(2, 36px);
+  column-gap: 8px;
+  align-items: center;
+  align-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
+.desktopActiveMask .segmentTab {
+  z-index: auto;
+  pointer-events: none;
+}
+
+.desktopActiveMask .segmentIcon {
+  filter: invert(1);
+}
+
+.contentShell {
+  position: relative;
+}
+
+.shortSummary {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.shortText {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.shortLabel {
+  font-weight: var(--font-weight-heavy);
+}
+
+.shortOverview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xl);
+  margin: 0;
+}
+
+.shortOverviewBlock {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: var(--space-sm);
+}
+
+.shortOverviewLabel {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+}
+
+.shortOverviewValue {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
+}
+
+@media (max-width: 768px) {
+  .segmentedControl[data-mobile-placement="inline"] {
+    display: none;
+  }
+
+  .floatingControl {
+    position: fixed;
+    left: var(--space-lg);
+    right: var(--space-lg);
+    bottom: var(--space-lg);
+    z-index: 90;
+    display: inline-grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    align-content: center;
+    height: 44px;
+    overflow: visible;
+    border-radius: 999px;
+    background: transparent;
+    transform-origin: center center;
+  }
+
+  .mobileBottomBlend {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: -2px;
+    z-index: 89;
+    height: calc(80px + env(safe-area-inset-bottom, 0px) + 2px);
+    pointer-events: none;
+  }
+
+  .mobileBottomBlend::before,
+  .mobileBottomBlend::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .mobileBottomBlend::before {
+    background: none;
+  }
+
+.mobileBottomBlend::after {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.2) 50%,
+    rgba(255, 255, 255, 0.5) 75%,
+    rgba(255, 255, 255, 1) 100%
+  );
+}
+
+  .mobileShellBackdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border: 1px solid rgba(176, 176, 184, 0.1);
+    border-radius: 999px;
+    background: var(--white-50);
+    box-shadow:
+      inset 0 1px 2px 0 var(--white-50),
+      inset 0 -2px 3px 0 var(--white-25),
+      inset 0 -3px 10px 0 var(--white-50),
+      inset 0 3px 8px 0 var(--brand-shadow-07),
+      0 -1px 5px -2px var(--black-08),
+      0 4px 12px -8px var(--brand-shadow-40),
+      0 8px 16px -8px var(--brand-shadow-10);
+    pointer-events: none;
+    transform-origin: center center;
+    will-change: transform;
+  }
+
+  .floatingControl .segmentThumb {
+    width: calc((100% - 12px) / 2);
+    height: 42px;
+    margin-top: -21px;
+    transform-origin: center center;
+    z-index: 3;
+    border-radius: 999px;
+    background: transparent;
+  }
+
+  .segmentThumbSurface {
+    position: absolute;
+    inset: 0;
+    display: block;
+    border-radius: 999px;
+    background: #339cff;
+    pointer-events: none;
+    transform-origin: center center;
+    will-change: transform;
+  }
+
+  .mobileActiveMask {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    color: var(--color-white);
+    border-radius: 999px;
+    pointer-events: none;
+    will-change: clip-path;
+  }
+
+  .mobileActiveTrack {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    align-content: center;
+    width: 100%;
+    height: 100%;
+  }
+
+  .floatingControl .segmentTab {
+    width: 100%;
+    height: 42px;
+    gap: var(--space-sm);
+    cursor: pointer;
+    font-family: inherit;
+    letter-spacing: 0;
+    pointer-events: auto;
+    touch-action: pan-y;
+    z-index: 2;
+    -webkit-appearance: none;
+    appearance: none;
+    border-radius: 999px;
+  }
+
+  .floatingControl .segmentTabSelected {
+    /* Reserve the gesture before pointerdown; changing touch-action after hold is too late. */
+    touch-action: none;
+  }
+
+  .mobileActiveMask .segmentTab {
+    cursor: default;
+    pointer-events: none;
+    z-index: auto;
+  }
+
+  .floatingControl .segmentTab:focus-visible {
+    outline: 2px solid var(--line-hover);
+    outline-offset: -2px;
+  }
+
+  .floatingControl .segmentLabel {
+    display: inline;
+    color: var(--text-primary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+  }
+
+  .floatingControl .segmentTabSelected .segmentIcon {
+    filter: none;
+  }
+
+  .floatingControl .segmentTabSelected .segmentLabel {
+    color: var(--text-primary);
+  }
+
+  .mobileActiveMask .segmentIcon {
+    filter: invert(1);
+  }
+
+  .mobileActiveMask .segmentLabel {
+    color: var(--color-white);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floatingControl,
+  .floatingControl .segmentThumb {
+    animation: none;
+    transition: none;
+  }
+}

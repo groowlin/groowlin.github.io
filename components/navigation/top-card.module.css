@@ -70,6 +70,118 @@
   object-position: center;
 }
 
+.homeIconWrap {
+  display: grid;
+  place-items: center;
+}
+
+.homeIcon {
+  width: 24px;
+  height: 24px;
+}
+
+.details {
+  align-self: flex-start;
+  max-width: 100%;
+  color: var(--home-top-card-text-primary);
+  text-decoration: none;
+}
+
+.details > .title {
+  display: block;
+}
+
+@property --avatar-hover-progress {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.avatarHover {
+  --avatar-hover-progress: 0;
+  --avatar-orbit-radius: calc((var(--home-avatar-size) + var(--home-icon-size)) / 2 + var(--space-sm));
+  --avatar-orbit-diagonal: calc(var(--avatar-orbit-radius) * sin(45deg));
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: --avatar-hover-progress 540ms ease;
+}
+
+.avatarOrbitIcon {
+  --avatar-orbit-delay: 0ms;
+  --avatar-orbit-offset: 0;
+  --avatar-orbit-progress: clamp(0, (var(--avatar-hover-progress) * 540 - var(--avatar-orbit-offset)) / 420, 1);
+  --avatar-orbit-angle: calc(90deg * var(--avatar-orbit-progress));
+  --avatar-orbit-x: 0px;
+  --avatar-orbit-y: calc(-1 * var(--avatar-orbit-radius));
+  --avatar-arc-center-x: calc((var(--avatar-orbit-x) + var(--avatar-orbit-y)) / 2);
+  --avatar-arc-center-y: calc((var(--avatar-orbit-y) - var(--avatar-orbit-x)) / 2);
+  position: absolute;
+  left: calc(50% - var(--home-icon-size) / 2);
+  top: calc(50% - var(--home-icon-size) / 2);
+  width: var(--home-icon-size);
+  height: var(--home-icon-size);
+  opacity: clamp(0, var(--avatar-orbit-progress) * 420 / 220, 1);
+  transform: translate3d(
+    calc(var(--avatar-arc-center-x) * (1 - cos(var(--avatar-orbit-angle))) - var(--avatar-arc-center-y) * sin(var(--avatar-orbit-angle))),
+    calc(var(--avatar-arc-center-y) * (1 - cos(var(--avatar-orbit-angle))) + var(--avatar-arc-center-x) * sin(var(--avatar-orbit-angle))),
+    0
+  ) scale(calc(0.22 + 0.78 * var(--avatar-orbit-progress)));
+}
+
+.avatarOrbitIcon:first-child {
+  --avatar-orbit-x: calc(-1 * var(--avatar-orbit-diagonal));
+  --avatar-orbit-y: calc(-1 * var(--avatar-orbit-diagonal));
+}
+
+.avatarOrbitIcon:nth-child(2) {
+  --avatar-orbit-delay: 50ms;
+  --avatar-orbit-offset: 50;
+}
+
+.avatarOrbitIcon:nth-child(3) {
+  --avatar-orbit-delay: 120ms;
+  --avatar-orbit-offset: 120;
+  --avatar-orbit-x: var(--avatar-orbit-diagonal);
+  --avatar-orbit-y: calc(-1 * var(--avatar-orbit-diagonal));
+}
+
+.avatarOrbitWave {
+  animation: topCardIconStepShift 620ms linear infinite;
+  animation-delay: calc(var(--avatar-orbit-delay) - 160ms);
+}
+
+@media (hover: hover) {
+  :global([data-top-card-stage][data-top-card-variant="to-profile"][data-avatar-hover-dismissed="false"]:not([data-avatar-motion-busy="true"]):hover) .avatarHover {
+    --avatar-hover-progress: 1;
+  }
+
+}
+
+:global([data-top-card-stage][data-top-card-variant="to-profile"][data-avatar-hover-dismissed="false"]:not([data-avatar-motion-busy="true"]):has(:focus-visible)) .avatarHover {
+  --avatar-hover-progress: 1;
+}
+
+:global([data-avatar-dock-busy="true"]) .avatarHover,
+:global([data-avatar-browser-fade-busy="true"]) .avatarHover {
+  --avatar-hover-progress: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatarHover {
+    transition: none;
+  }
+
+  .avatarOrbitIcon {
+    transform: translate3d(var(--avatar-orbit-x), var(--avatar-orbit-y), 0);
+  }
+
+  .avatarOrbitWave {
+    animation: none;
+  }
+
+}
+
 .text {
   min-width: 0;
   display: flex;
@@ -145,8 +257,7 @@
 }
 
 .card:hover .arrowGlyph,
-.card[data-top-card-variant="to-home"] .arrowGlyph,
-:global([data-home-background-held="true"]) .card .arrowGlyph {
+.card[data-top-card-variant="to-home"] .arrowGlyph {
   opacity: 1;
 }
 
@@ -154,70 +265,15 @@
   background-color: #f0f3f6;
 }
 
-.card[data-top-card-variant="to-home"] {
+.card:not(.visualCard) {
   background-color: var(--color-gray-35);
-}
-
-.homeGlass {
-  isolation: isolate;
-}
-
-.card.homeGlass {
-  overflow: visible;
-}
-
-.homeGlass::before,
-.homeGlass::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 320ms ease-in-out;
-}
-
-.homeGlass::before {
-  box-sizing: border-box;
-  border: 1px solid var(--surface-glass-border);
-  background: linear-gradient(180deg, var(--surface-glass-start), var(--surface-glass-end));
-  box-shadow:
-    inset 0 2px 4px 0 var(--color-white),
-    inset 0 -4px 4px 0 var(--white-50),
-    inset 0 -4px 16px 0 var(--color-white),
-    inset 0 4px 10px 0 var(--brand-shadow-07),
-    0 4px 14px -10px var(--brand-shadow-40),
-    0 11px 28px -10px var(--brand-shadow-10);
-}
-
-.homeGlass::after {
-  background: radial-gradient(
-    ellipse 80% 44% at 50% var(--lgy, 50%),
-    var(--white-90),
-    var(--white-20) 42%,
-    transparent 70%
-  );
-}
-
-.card.homeGlass:hover {
-  background-color: transparent;
-}
-
-.card.homeGlass:hover::before,
-:global([data-top-card-stage]:hover) .homeGlass::before {
-  opacity: 1;
-}
-
-.card.homeGlass:hover::after,
-:global([data-top-card-stage]:hover) .homeGlass::after {
-  opacity: 0.72;
 }
 
 .card[data-top-card-variant="to-home"]:hover {
   background-color: #f0f3f6;
 }
 
+.details:hover .icon,
 .card:hover .icon,
 .card.iconMotionActive .icon {
   animation: topCardIconStepShift 620ms linear infinite;
@@ -227,24 +283,28 @@
   animation: topCardIconStepShift 620ms linear infinite;
 }
 
+.details:hover .icon:nth-child(1),
 .card:hover .icon:nth-child(1),
 .card.iconMotionActive .icon:nth-child(1),
 :global([data-top-card-stage]:hover) .visualCard .icon:nth-child(1) {
   animation-delay: -160ms;
 }
 
+.details:hover .icon:nth-child(2),
 .card:hover .icon:nth-child(2),
 .card.iconMotionActive .icon:nth-child(2),
 :global([data-top-card-stage]:hover) .visualCard .icon:nth-child(2) {
   animation-delay: -110ms;
 }
 
+.details:hover .icon:nth-child(3),
 .card:hover .icon:nth-child(3),
 .card.iconMotionActive .icon:nth-child(3),
 :global([data-top-card-stage]:hover) .visualCard .icon:nth-child(3) {
   animation-delay: -40ms;
 }
 
+.details:hover .icon:nth-child(4),
 .card:hover .icon:nth-child(4),
 .card.iconMotionActive .icon:nth-child(4),
 :global([data-top-card-stage]:hover) .visualCard .icon:nth-child(4) {
@@ -312,13 +372,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .card,
-  .card .arrowGlyph,
-  .homeGlass::before,
-  .homeGlass::after {
+  .card .arrowGlyph {
     transition: none;
   }
 
   /* Restore shimmer here too if re-enabled: add ", .card:hover::after" back to the selector. */
+  .details:hover .icon,
   .card:hover .icon,
   .card.iconMotionActive .icon,
   :global([data-top-card-stage]:hover) .visualCard .icon {
@@ -341,12 +400,14 @@
   }
 
   /* Restore shimmer here too if re-enabled: add ", .card:hover::after" back to the selector. */
+  .details:hover .icon,
   .card:hover .icon,
   :global([data-top-card-stage]:hover) .visualCard .icon {
     animation: none;
   }
 }
 
+.details:focus-visible,
 .card:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;

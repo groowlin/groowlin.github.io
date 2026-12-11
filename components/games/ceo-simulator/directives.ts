@@ -1,4 +1,4 @@
-import { METRIC_ZONE_CONFIG, TASK_CONFIG, type CrisisConfiguration, type MetricId, type MetricZone, type TaskConfiguration, type TaskId } from "./config";
+import { METRIC_ZONE_CONFIG, TASK_CONFIG, metricTargetLabel, type CrisisConfiguration, type MetricId, type MetricZone, type TaskConfiguration, type TaskId } from "./config";
 import type { GameMetrics } from "./metrics";
 export type DirectiveId = TaskId;
 export type RequirementDirection = "increase" | "decrease";
@@ -10,7 +10,17 @@ export const DEFAULT_METRIC_THRESHOLDS: MetricThresholds = { speedNormal: METRIC
 export function zoneThreshold(metric: MetricId, zone: MetricZone, thresholds: MetricThresholds = DEFAULT_METRIC_THRESHOLDS) { if (zone === "low") return 0; return thresholds[`${metric}${zone === "normal" ? "Normal" : "High"}` as keyof MetricThresholds]; }
 export function evaluateRequirements(directive: TaskConfiguration | CrisisConfiguration, metrics: GameMetrics, thresholds: MetricThresholds = DEFAULT_METRIC_THRESHOLDS): RequirementProgress[] {
   const result: RequirementProgress[] = [];
-  void directive;
-  for (const metric of ["speed", "quality", "budget"] as const) { const zone = "high" as const; const target = zoneThreshold(metric, zone, thresholds), current = metrics[metric]; result.push({ id: metric, metric, zone, acceptableZones: [zone], direction: "increase", target, current, met: current >= target, label: `${metric === "speed" ? "Скорость" : metric === "quality" ? "Качество" : "Бюджет"} → ${METRIC_ZONE_CONFIG[metric][2].label}` }); }
+  for (const metric of ["speed", "quality", "budget"] as const) {
+    const current = metrics[metric];
+    if ("targets" in directive) {
+      const target = directive.targets[metric];
+      if (target !== undefined) result.push({ id: metric, metric, direction: "increase", target, current, met: current >= target, label: metricTargetLabel(metric, target) });
+      continue;
+    }
+    const zone = "high";
+    const target = zoneThreshold(metric, zone, thresholds);
+    const label = metric === "speed" ? "Скорость" : metric === "quality" ? "Качество" : "Бюджет";
+    result.push({ id: metric, metric, zone, acceptableZones: ["high"], direction: "increase", target, current, met: current >= target, label: `${label} → ${METRIC_ZONE_CONFIG[metric][2].label}` });
+  }
   return result;
 }

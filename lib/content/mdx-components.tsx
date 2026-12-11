@@ -83,6 +83,7 @@ function Gallery({ children, className, style, variant = "default", ...props }: 
       <GalleryLightbox
         {...props}
         items={items}
+        galleryOrigin="mdx-gallery"
         variant={variant}
         className={className}
         style={style}

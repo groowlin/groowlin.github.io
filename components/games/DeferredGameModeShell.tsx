@@ -2,8 +2,8 @@
 
 import { type ComponentProps, type ComponentType, type Ref, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { GameFrame } from "./GameFrame";
-import { PIXEL_PERFECT_COPY } from "./pixel-perfect-copy";
-import styles from "./games-entry.module.css";
+// import { PIXEL_PERFECT_COPY } from "./pixel-perfect-copy";
+// import styles from "./games-entry.module.css";
 
 type ShellProps = ComponentProps<typeof import("./GameModeShell").GameModeShell>;
 export interface DeferredGameModeShellHandle { ensureReady: () => Promise<void>; }
@@ -46,8 +46,8 @@ export function DeferredGameModeShell({ ref, ...props }: ShellProps & { ref: Ref
   }, []);
   useImperativeHandle(ref, () => ({ ensureReady }), [ensureReady]);
   return Runtime ? <Runtime {...props} /> : (
-    <GameFrame label={props.session.currentGameId === "characters" ? "Симулятор руководителя" : "Pixel Perfect"} footer={props.session.currentGameId === "characters" ? undefined : <button className={styles.testWinButton} type="button" disabled>{PIXEL_PERFECT_COPY.testWin}</button>}>
-      {null}
+    <GameFrame label="Pixel Perfect">
+      {/* Debug: <button className={styles.testWinButton} type="button" disabled>{PIXEL_PERFECT_COPY.testWin}</button> */}
     </GameFrame>
   );
 }

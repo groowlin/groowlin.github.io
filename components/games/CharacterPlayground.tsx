@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useId, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import { CHARACTER_CONFIG, type CharacterController, type CharacterBounds, type CharacterPoint } from "./character-controller";
 import { GAME_CONFIG, HINT_CONFIG } from "./ceo-simulator/config";
 import type { CeoRuntimeTuning } from "./ceo-simulator/runtime-tuning";
@@ -19,8 +19,10 @@ type CharacterNodes = {
   hitArea: SVGRectElement | null;
   shadow: SVGEllipseElement | null;
 };
-type ZoneNodes = { path: SVGPathElement | null; label: SVGTextElement | null };
-type MetricNodes = { track: HTMLDivElement | null; fill: HTMLSpanElement | null };
+type ZoneNodes = { path: SVGPathElement | null; label: SVGTextElement | null; staff: SVGTSpanElement | null; robots: SVGTSpanElement | null };
+type MetricNodes = { track: HTMLDivElement | null; fill: HTMLSpanElement | null; check: HTMLSpanElement | null; value: HTMLElement | null };
+type TextLayer = HTMLElement | SVGTSpanElement;
+type TextCrossfade = { outgoing: Element | null; animations: Animation[] };
 type OwnedPointer = { index: number; clientX: number; clientY: number };
 type Runtime = {
   setActivity: (active: boolean, resetWhenHidden: boolean) => void;
@@ -28,23 +30,65 @@ type Runtime = {
   move: (event: ReactPointerEvent<SVGSVGElement>) => void;
   up: (event: ReactPointerEvent<SVGSVGElement>, cancelled: boolean) => void;
   restart: () => void;
+  playFinal: () => void;
 };
 
 const C = CHARACTER_CONFIG;
-const ENTITY_SLOTS = Array.from({ length: GAME_CONFIG.humanCount + GAME_CONFIG.robotCount }, (_, index) => index);
+const INTERFACE_FADE = { duration: 220, easing: "ease", fill: "both" } as const;
+const TIMER_REST_TRANSFORM = "translateY(calc(-1 * var(--space-2xs))) scale(0.96)";
+const ENTITY_SLOTS = Array.from({ length: GAME_CONFIG.finalHumanCount + GAME_CONFIG.robotCount }, (_, index) => index);
+const isRobotSlot = (index: number) => index >= GAME_CONFIG.humanCount && index < GAME_CONFIG.humanCount + GAME_CONFIG.robotCount;
 const METRICS = [{ id: "speed", label: "Скорость" }, { id: "quality", label: "Качество" }, { id: "budget", label: "Бюджет" }] as const;
-const METRIC_ZONE_COLORS = ["#d58b8c", "#e2c66f", "#87b895"] as const;
+const METRIC_ZONE_COLORS = ["#d58b8c", "#e2c66f", "#8cc34f"] as const;
 const REPORT_ITEMS = [
-  { id: "averageSpeed", label: "Средняя скорость" },
-  { id: "averageQuality", label: "Среднее качество" },
-  { id: "averageBudget", label: "Средний бюджет" },
-  { id: "income", label: "Доход" },
-  { id: "finalActiveHumans", label: "Людей в работе" },
-  { id: "finalActiveAI", label: "AI в работе" },
+  { id: "objectivePercent", label: "Время выполнения условий", icon: "quality" },
+  { id: "pushes", label: "Выталкиваний роботами", icon: "team" },
+  { id: "returns", label: "Возвратов в отделы", icon: "restart" },
 ] as const;
+const OFFICE_ICONS = {
+  task: "M8 5H5v16h14V5h-3 M9 3h6v4H9z M8 12h2m3 0h3m-8 4h2m3 0h3",
+  clock: "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18z M12 7v5l3 2",
+  speed: "M3 18v-2a9 9 0 0 1 18 0v2 M5.6 10l1.3 1.4 M12 7v2 M17.1 11.4l1.3-1.4 M10 16a2 2 0 1 0 4 0 2 2 0 0 0-4 0z",
+  quality: "M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z M9 12l2 2 4-4",
+  budget: "M4 7h15v13H4z M4 7l12-4 1 4 M19 11h2v5h-5v-5z",
+  team: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M3 19v-2a6 6 0 0 1 12 0v2z M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5h-3",
+  report: "M4 4h16v16H4z M8 16v-4m4 4V8m4 8v-6",
+  play: "M8 4v16l12-8z",
+  restart: "M4 4v6h6 M4.7 10a8 8 0 1 1 1 7",
+} as const;
+type OfficeIconName = keyof typeof OFFICE_ICONS;
 const HEAD_SCALE = C.headRadius / 15;
 const HEAD_PATH = "M -3 -15 C -8 -16 -13 -9 -15 -3 C -18 4 -10 15 -2 15 C 7 17 14 10 15 2 C 15 -5 10 -13 5 -14 Z";
 const ROBOT_PATH = "M -10 -14 H 10 Q 15 -14 15 -9 V 10 Q 15 15 10 15 H -10 Q -15 15 -15 10 V -9 Q -15 -14 -10 -14 Z";
+
+function OfficeIcon({ name }: { name: OfficeIconName }) {
+  return (
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d={OFFICE_ICONS[name]} fill={name === "play" ? "currentColor" : "none"} stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      {name === "speed" && <path d="m13.5 14.5 4-4" fill="none" stroke="var(--ceo-orange)" strokeWidth={2} strokeLinecap="round" />}
+    </svg>
+  );
+}
+
+function SimulatorPanel({ variant, title, titleId, bodyRef, children, action }: {
+  variant: "briefing" | "report";
+  title: string;
+  titleId?: string;
+  bodyRef?: Ref<HTMLDivElement>;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={styles.panel} data-panel={variant}>
+      <header className={styles.panelHeading}>
+        <span className={styles.panelBadge}><OfficeIcon name={variant === "briefing" ? "task" : "report"} /></span>
+        <h2 id={titleId} className={styles.panelTitle}>{title}</h2>
+      </header>
+      <div ref={bodyRef} className={styles.panelBody} tabIndex={0}>{children}</div>
+      {action && <footer className={styles.panelActions}>{action}</footer>}
+    </div>
+  );
+}
 
 function setText(node: Element | null, text: string) {
   if (node && node.textContent !== text) node.textContent = text;
@@ -126,26 +170,36 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
   const landingEffectsRef = useRef<HTMLCanvasElement>(null);
   const characterLayerRef = useRef<SVGGElement>(null);
   const heldOverlayRef = useRef<SVGSVGElement>(null);
+  const taskHeaderRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const bubbleTitleRef = useRef<HTMLHeadingElement>(null);
   const bubbleTextRef = useRef<HTMLParagraphElement>(null);
+  const finalCriteriaRef = useRef<HTMLParagraphElement>(null);
+  const taskDetailsRef = useRef<HTMLDetailsElement>(null);
+  const clockModuleRef = useRef<HTMLDivElement>(null);
   const countdownRef = useRef<HTMLSpanElement>(null);
+  const introRef = useRef<HTMLDivElement>(null);
+  const briefingBodyRef = useRef<HTMLDivElement>(null);
+  const playFinalRef = useRef<HTMLButtonElement>(null);
+  const introTitleId = useId();
+  const introDescriptionId = useId();
   const verdictRef = useRef<HTMLParagraphElement>(null);
-  const metricsRef = useRef<MetricNodes[]>(METRICS.map(() => ({ track: null, fill: null })));
+  const metricsRef = useRef<MetricNodes[]>(METRICS.map(() => ({ track: null, fill: null, check: null, value: null })));
   const reportRef = useRef<HTMLDivElement>(null);
   const reportValuesRef = useRef<(HTMLElement | null)[]>(REPORT_ITEMS.map(() => null));
   const restartRef = useRef<HTMLButtonElement>(null);
   const runtimeRef = useRef<Runtime | null>(null);
   const nodesRef = useRef<CharacterNodes[]>(ENTITY_SLOTS.map(() => ({ root: null, head: null, body: null, leftLeg: null, rightLeg: null, hitArea: null, shadow: null })));
   const heldNodesRef = useRef<CharacterNodes[]>(ENTITY_SLOTS.map(() => ({ root: null, head: null, body: null, leftLeg: null, rightLeg: null, hitArea: null, shadow: null })));
-  const zonesRef = useRef<ZoneNodes[]>(GAME_CONFIG.departments.map(() => ({ path: null, label: null })));
+  const zonesRef = useRef<ZoneNodes[]>(GAME_CONFIG.departments.map(() => ({ path: null, label: null, staff: null, robots: null })));
 
   useEffect(() => {
     const field = fieldRef.current;
     const root = rootRef.current;
     const header = headerRef.current;
     const bubble = bubbleRef.current;
-    if (!field || !root || !header || !bubble) return;
+    const taskHeader = taskHeaderRef.current;
+    if (!field || !root || !header || !bubble || !taskHeader) return;
     const trailEffects = trailEffectsRef.current;
     const landingEffects = landingEffectsRef.current;
     const trailEffectsContext = trailEffects?.getContext("2d") ?? null;
@@ -163,22 +217,120 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
     let impactAnimation: Animation | null = null;
     const previousRequirementState = new Map<string, boolean>();
     const successTimers = new Map<string, number>();
-    const interfaceTextStates = new Map<string, { desired: string; displayed: string; timer: number; frame: number }>();
+    const textCrossfades = new Map<TextLayer, TextCrossfade>();
+    let countdownFade: Animation | null = null;
     const pointers = new Map<number, OwnedPointer>();
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
     let reducedMotion = motionPreference.matches;
+    root.style.setProperty("--ceo-interface-fade-duration", INTERFACE_FADE.duration + "ms");
     root.style.setProperty("--hint-pulse-duration", HINT_CONFIG.pulseDurationMs + "ms");
     root.style.setProperty("--hint-opacity-min", String(HINT_CONFIG.opacityMin));
     root.style.setProperty("--hint-opacity-max", String(HINT_CONFIG.opacityMax));
 
+    function clearTextCrossfade(node: TextLayer) {
+      const crossfade = textCrossfades.get(node);
+      if (!crossfade) return;
+      for (const animation of crossfade.animations) animation.cancel();
+      crossfade.outgoing?.remove();
+      textCrossfades.delete(node);
+    }
+
+    function outgoingTextLayer(node: TextLayer): Element | null {
+      const parent = node.parentElement;
+      if (!parent) return null;
+      // Keep the previous SVG text-anchor and baseline, including the advances of hidden siblings.
+      const outgoing = parent.cloneNode(true) as SVGTextElement;
+      outgoing.setAttribute("aria-hidden", "true");
+      for (const [index, span] of Array.from(outgoing.children).entries()) {
+        if (parent.children[index] !== node) span.setAttribute("opacity", "0");
+      }
+      parent.after(outgoing);
+      return outgoing;
+    }
+
+    function crossfadeText(node: TextLayer | null, text: string) {
+      if (!node || node.textContent === text) return;
+      const priorOpacity = textCrossfades.has(node) ? Number(getComputedStyle(node).opacity) : 1;
+      clearTextCrossfade(node);
+      const isTaskCopy = node instanceof HTMLElement;
+      const outgoing = !reducedMotion && !isTaskCopy && node.textContent ? outgoingTextLayer(node) : null;
+      setText(node, text);
+      if (reducedMotion) return;
+
+      const animations: Animation[] = [];
+      if (outgoing) animations.push(outgoing.animate([{ opacity: priorOpacity }, { opacity: 0 }], INTERFACE_FADE));
+      if (text) animations.push(node.animate(isTaskCopy
+        ? [{ opacity: 0, transform: "translateY(var(--space-2xs))" }, { opacity: 1, transform: "none" }]
+        : [{ opacity: 0 }, { opacity: 1 }], INTERFACE_FADE));
+      if (!animations.length) return;
+      const crossfade = { outgoing, animations };
+      textCrossfades.set(node, crossfade);
+      animations[0].onfinish = () => {
+        if (textCrossfades.get(node) === crossfade) clearTextCrossfade(node);
+      };
+    }
+
+    function updateOverlay(node: HTMLDivElement | null, visible: boolean) {
+      if (!node) return;
+      setAttribute(node, "data-visible", String(visible));
+      if (node.inert === visible) node.inert = !visible;
+      setAttribute(node, "aria-hidden", String(!visible));
+    }
+
+    function updateCountdown(remaining: number | null) {
+      const node = clockModuleRef.current;
+      if (!node) return;
+      const visible = remaining !== null;
+      if (remaining !== null) setText(countdownRef.current, remaining.toFixed(1) + " с");
+      const wasVisible = node.getAttribute("data-visible") === "true";
+      if (visible === wasVisible) return;
+      setAttribute(node, "data-visible", String(visible));
+      setAttribute(node, "aria-hidden", String(!visible));
+      const priorStyle = countdownFade ? getComputedStyle(node) : null;
+      const priorOpacity = priorStyle ? Number(priorStyle.opacity) : Number(wasVisible);
+      const priorTransform = priorStyle?.transform ?? (wasVisible ? "none" : TIMER_REST_TRANSFORM);
+      countdownFade?.cancel();
+      countdownFade = null;
+      if (reducedMotion) {
+        node.hidden = !visible;
+        return;
+      }
+      node.hidden = false;
+      const animation = node.animate([
+        { opacity: priorOpacity, transform: priorTransform },
+        { opacity: Number(visible), transform: visible ? "none" : TIMER_REST_TRANSFORM },
+      ], INTERFACE_FADE);
+      countdownFade = animation;
+      animation.onfinish = () => {
+        if (countdownFade !== animation) return;
+        node.hidden = !visible;
+        countdownFade = null;
+        animation.cancel();
+      };
+    }
+
+    function clearInterfaceFades() {
+      for (const node of textCrossfades.keys()) clearTextCrossfade(node);
+      countdownFade?.cancel();
+      countdownFade = null;
+      const countdown = clockModuleRef.current;
+      if (countdown) countdown.hidden = countdown.getAttribute("data-visible") !== "true";
+    }
+
     function updateBubble() {
       if (!game) return;
-      setAttribute(bubbleRef.current, "data-visible", game.finished ? "false" : "true");
-      if (game.finished) return;
+      const showTask = !game.finished && game.phase !== "FINAL_INTRO";
+      updateOverlay(bubbleRef.current, showTask);
+      if (!showTask) {
+        if (taskDetailsRef.current?.open) taskDetailsRef.current.open = false;
+        return;
+      }
       const directive = game.currentDirective;
-      setText(bubbleTitleRef.current, directive.title);
-      const feedback = game.presentationState === "TASK_SUCCESS" ? "Выполнено" : game.presentationState === "CRISIS_RESULT" ? (game.lastCrisisResult ? "Выполнено" : "Не выполнено") : null;
-      transitionInterfaceText("task-helper", bubbleTextRef.current, feedback ?? directive.popup);
+      const taskDetails = taskDetailsRef.current;
+      const isFinal = game.phase === "FINAL_PHASE";
+      if (taskDetails?.open && root?.getAttribute("data-directive") !== directive.id) taskDetails.open = false;
+      crossfadeText(bubbleTitleRef.current, directive.title);
+      crossfadeText(isFinal ? finalCriteriaRef.current : bubbleTextRef.current, directive.popup);
     }
 
     function triggerMetricSuccess(key: string, track: HTMLDivElement | null) {
@@ -196,69 +348,45 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       });
     }
 
-    function transitionInterfaceText(key: string, node: Element | null, text: string) {
-      if (!node) return;
-      const state = interfaceTextStates.get(key) ?? { desired: "", displayed: "", timer: 0, frame: 0 };
-      if (state.desired === text) return;
-      state.desired = text;
-      if (state.timer) window.clearTimeout(state.timer);
-      if (state.frame) cancelAnimationFrame(state.frame);
-      setAttribute(node, "data-visible", "false");
-      const reveal = () => {
-        if (disposed || state.desired !== text || !text) return;
-        setText(node, text);
-        state.displayed = text;
-        state.frame = requestAnimationFrame(() => {
-          state.frame = 0;
-          if (!disposed && state.desired === text) setAttribute(node, "data-visible", "true");
-        });
-      };
-      if (state.displayed) {
-        state.timer = window.setTimeout(() => {
-          state.timer = 0;
-          if (state.desired !== text) return;
-          if (!text) state.displayed = "";
-          else reveal();
-        }, 220);
-      } else reveal();
-      interfaceTextStates.set(key, state);
-    }
-
     function drawInterface() {
       if (!game) return;
-      const transition = getTuning().transition;
-      root!.style.setProperty("--ceo-task-success-duration", transition.success + "s");
-      root!.style.setProperty("--ceo-crisis-result-duration", transition.crisisResult + "s");
       updateBubble();
-      if (countdownRef.current) {
-        setAttribute(countdownRef.current, "data-visible", game.crisisTimeRemaining === null ? "false" : "true");
-        if (game.crisisTimeRemaining !== null) setText(countdownRef.current, game.crisisTimeRemaining.toFixed(1) + " с");
-        countdownRef.current.style.setProperty("--countdown-progress", String((game.crisisTimeRemaining ?? 0) / getTuning().transition.crisisTimer));
-      }
+      const showingIntro = game.phase === "FINAL_INTRO";
+      updateOverlay(introRef.current, showingIntro);
+      setAttribute(field, "aria-hidden", String(showingIntro));
+      setAttribute(header, "aria-hidden", String(showingIntro));
+      updateCountdown(game.finalTimeRemaining);
       METRICS.forEach((metric, index) => {
         const nodes = metricsRef.current[index];
         const requirement = game!.requirements.find((candidate) => candidate.metric === metric.id);
         const value = game!.metrics[metric.id];
+        setText(nodes.value, String(Math.round(value)));
         setAttribute(nodes.track, "aria-valuenow", String(value));
-        if (requirement) setAttribute(nodes.track, "aria-valuetext", requirement.met ? "Условие выполнено" : "Условие не выполнено");
+        if (requirement) setAttribute(nodes.track, "aria-valuetext", `${value} из 100. Цель — ${requirement.target}. ${requirement.met ? "Условие выполнено" : "Условие не выполнено"}`);
         else nodes.track?.removeAttribute("aria-valuetext");
-        setAttribute(nodes.track, "data-met", requirement?.met ? "true" : "false");
+        if (nodes.check) nodes.check.hidden = game!.phase !== "NORMAL_TASK" || !requirement?.met;
         if (nodes.fill) {
           nodes.fill.style.width = value / GAME_CONFIG.metrics.max * 100 + "%";
         }
         const thresholds = getTuning().thresholds;
         const normal = thresholds[`${metric.id}Normal` as keyof typeof thresholds];
-        const high = thresholds[`${metric.id}High` as keyof typeof thresholds];
-        const currentZoneIndex = value < normal ? 0 : value < high ? 1 : 2;
+        const high = game!.phase === "FINAL_PHASE" && requirement
+          ? requirement.target
+          : thresholds[`${metric.id}High` as keyof typeof thresholds];
+        const currentZoneIndex = value >= high ? 2 : value < normal ? 0 : 1;
         nodes.track?.style.setProperty("--metric-fill-color", METRIC_ZONE_COLORS[currentZoneIndex]);
         const requirementKey = `${game!.currentDirective.id}:${metric.id}`;
         const previousMet = previousRequirementState.get(requirementKey);
         if (previousMet === false && requirement?.met) triggerMetricSuccess(requirementKey, nodes.track);
         if (requirement) previousRequirementState.set(requirementKey, requirement.met);
       });
-      game.zones.forEach((_zone, index) => {
-        const label = GAME_CONFIG.departments[index].label;
-        setText(zonesRef.current[index].label, label);
+      const directive = game.currentDirective;
+      const composition = "composition" in directive ? directive.composition : null;
+      game.zones.forEach((zone, index) => {
+        const target = composition?.[zone.id];
+        const { staff, robots } = zonesRef.current[index];
+        crossfadeText(staff, target ? `\u00a0${zone.humans.length}/${target.humans}` : "");
+        crossfadeText(robots, target?.robots ? (zone.robots.length >= target.robots ? "AI ✓" : "AI") : "");
       });
       for (const entity of game.entities) {
         if (entity.type !== "ai") continue;
@@ -269,13 +397,13 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       setAttribute(root, "data-phase", game.phase);
       setAttribute(root, "data-presentation", game.presentationState);
       setAttribute(root, "data-directive", game.currentDirective.id);
-      if (reportRef.current) {
-        setAttribute(reportRef.current, "data-visible", game.finished ? "true" : "false");
-        setAttribute(reportRef.current, "aria-hidden", game.finished ? "false" : "true");
-      }
+      updateOverlay(reportRef.current, game.finished);
       if (game.report) {
         const report = game.report;
-        REPORT_ITEMS.forEach((item, index) => setText(reportValuesRef.current[index], String(Math.round(report[item.id]))));
+        REPORT_ITEMS.forEach((item, index) => {
+          const value = Math.round(report[item.id]);
+          setText(reportValuesRef.current[index], item.id === "objectivePercent" ? value + "%" : String(value));
+        });
         setText(verdictRef.current, report.verdict);
       }
     }
@@ -326,12 +454,29 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
 
     function drawZones() {
       if (!game || !layout) return;
+      const stackStaff = bounds.width < 420;
       game.zones.forEach((zone, index) => {
-        const { path, label } = zonesRef.current[index];
+        const { path, label, staff, robots } = zonesRef.current[index];
         setAttribute(path, "d", zoneRoundedPath(zone, game!.plane, 6));
         const center = worldToScreen({ x: zone.bounds.x + zone.bounds.width / 2, y: zone.bounds.y }, game!.plane);
-        label?.setAttribute("x", String(center.x));
-        label?.setAttribute("y", String(center.y + layout!.gap + layout!.labelHeight / 2));
+        const x = String(center.x), y = String(center.y + layout!.gap + layout!.labelHeight / 2);
+        const positionLabel = (text: Element, staffSpan: Element | null, robotSpan: Element | null) => {
+          text.setAttribute("x", x);
+          text.setAttribute("y", y);
+          if (stackStaff) {
+            staffSpan?.setAttribute("x", x);
+            staffSpan?.setAttribute("dy", "1.15em");
+          } else {
+            staffSpan?.removeAttribute("x");
+            staffSpan?.removeAttribute("dy");
+          }
+          robotSpan?.setAttribute("x", x);
+        };
+        if (label) positionLabel(label, staff, robots);
+        for (const span of [staff, robots]) {
+          const outgoing = span && textCrossfades.get(span)?.outgoing;
+          if (outgoing) positionLabel(outgoing, outgoing.children.item(1), outgoing.children.item(2));
+        }
       });
     }
 
@@ -390,11 +535,12 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       previousTime = time;
       const wasFinished = game.finished;
       game.advance(elapsed, reducedMotion);
-      if (!wasFinished && game.finished) {
+      if ((!wasFinished && game.finished) || game.phase === "FINAL_INTRO") {
         releasePointers();
         stop();
         draw();
-        restartRef.current?.focus({ preventScroll: true });
+        const action = game.finished ? restartRef.current : playFinalRef.current;
+        action?.focus({ preventScroll: true });
         return;
       }
       accumulator = Math.min(accumulator + Math.min(C.maxFrameDelta, elapsed), C.fixedStep * C.maxSubsteps);
@@ -411,21 +557,17 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
     }
 
     function start() {
-      if (disposed || !enabled || document.hidden || animationFrame || !game || game.finished) return;
+      if (disposed || !enabled || document.hidden || animationFrame || !game || game.finished || game.phase === "FINAL_INTRO") return;
       previousTime = 0;
       accumulator = 0;
       animationFrame = requestAnimationFrame(tick);
     }
 
     function createGame() {
+      if (taskDetailsRef.current) taskDetailsRef.current.open = false;
       if (!bounds.width || !bounds.height || !layout) return;
       for (const timer of successTimers.values()) window.clearTimeout(timer);
       successTimers.clear();
-      for (const state of interfaceTextStates.values()) {
-        if (state.timer) window.clearTimeout(state.timer);
-        if (state.frame) cancelAnimationFrame(state.frame);
-      }
-      interfaceTextStates.clear();
       for (const metric of metricsRef.current) setAttribute(metric.track, "data-success", "false");
       previousRequirementState.clear();
       setAttribute(bubbleRef.current, "data-visible", "false");
@@ -446,7 +588,7 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
         inset: parseFloat(style.paddingLeft),
         gap: parseFloat(style.columnGap),
         // Keep a stable top reserve for short/hidden hints; longer copy can grow it.
-        headerBottom: Math.max(parseFloat(style.paddingTop) + header!.offsetHeight, bubble!.offsetTop + bubble!.offsetHeight),
+        headerBottom: Math.max(parseFloat(style.paddingTop) + header!.offsetHeight, taskHeader!.offsetTop + taskHeader!.offsetHeight),
         hudTop: header!.offsetTop,
         labelHeight: label ? parseFloat(getComputedStyle(label).lineHeight) : parseFloat(style.lineHeight),
 
@@ -542,19 +684,30 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
         createGame();
         start();
       },
+      playFinal() {
+        if (!enabled || game?.phase !== "FINAL_INTRO") return;
+        game.startFinal();
+        draw();
+        bubbleTitleRef.current?.focus({ preventScroll: true });
+        start();
+      },
     };
     runtimeRef.current = runtime;
     const observer = new ResizeObserver(measure);
     observer.observe(field);
     observer.observe(header);
-    observer.observe(bubble);
+    observer.observe(taskHeader);
     const onVisibilityChange = () => {
       if (document.hidden) { stop(); releasePointers(); }
       else start();
     };
     const onMotionChange = () => {
       reducedMotion = motionPreference.matches;
-      if (reducedMotion) { impactAnimation?.cancel(); impactAnimation = null; }
+      if (reducedMotion) {
+        impactAnimation?.cancel();
+        impactAnimation = null;
+        clearInterfaceFades();
+      }
     };
     const onWindowBlur = () => { releasePointers(); draw(); };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -566,13 +719,9 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       disposed = true;
       enabled = false;
       stop();
+      clearInterfaceFades();
       for (const timer of successTimers.values()) window.clearTimeout(timer);
       successTimers.clear();
-      for (const state of interfaceTextStates.values()) {
-        if (state.timer) window.clearTimeout(state.timer);
-        if (state.frame) cancelAnimationFrame(state.frame);
-      }
-      interfaceTextStates.clear();
       releasePointers();
       observer.disconnect();
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -593,16 +742,21 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
 
   return (
     <div ref={rootRef} className={styles.game} data-ceo-simulator="" data-phase="NORMAL_TASK">
+      <div className={styles.officeFloor} aria-hidden="true" />
       <div ref={headerRef} className={styles.header}>
         <div className={styles.metrics} aria-label="Показатели команды">
           {METRICS.map((metric, index) => (
-            <div key={metric.id} className={styles.metric}>
+            <div key={metric.id} className={styles.metric} data-metric={metric.id}>
+              <div className={styles.metricLabel}>
+                <div className={styles.metricPlaque}>
+                  <span className={styles.metricIcon}><OfficeIcon name={metric.id} /></span>
+                  <span className={styles.metricName}>{metric.label}</span>
+                </div>
+                <span ref={(node) => { metricsRef.current[index].check = node; }} className={styles.metricCheck} aria-hidden="true" hidden>✓</span>
+                <strong ref={(node) => { metricsRef.current[index].value = node; }} className={styles.metricValue} aria-hidden="true">0</strong>
+              </div>
               <div ref={(node) => { metricsRef.current[index].track = node; }} className={styles.metricTrack} role="meter" aria-label={metric.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}>
                 <span ref={(node) => { metricsRef.current[index].fill = node; }} className={styles.metricFill} />
-              </div>
-              <div className={styles.metricLabel}>
-                <span className={styles.metricName}>{metric.label}</span>
-                {index === 2 && <span ref={countdownRef} className={styles.countdown} data-visible="false" />}
               </div>
             </div>
           ))}
@@ -620,7 +774,10 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
               zonesRef.current[index].path = node;
               node?.style.setProperty("--zone-color", department.roleColor);
             }} />
-            <text ref={(node) => { zonesRef.current[index].label = node; }} className={styles.zoneLabel}>{department.label}</text>
+            <text ref={(node) => { zonesRef.current[index].label = node; }} className={styles.zoneLabel}>
+              <tspan>{department.label}</tspan><tspan ref={(node) => { zonesRef.current[index].staff = node; }} />
+              <tspan ref={(node) => { zonesRef.current[index].robots = node; }} className={styles.zoneAI} dy="1.4em" />
+            </text>
           </g>
         ))}
         <g className={styles.shadows} aria-hidden="true">
@@ -628,7 +785,7 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
         </g>
         <g ref={characterLayerRef}>
           {ENTITY_SLOTS.map((index) => {
-            const robot = index >= GAME_CONFIG.humanCount;
+            const robot = isRobotSlot(index);
             const headPath = robot ? ROBOT_PATH : HEAD_PATH;
             return (
               <g key={index} ref={(node) => { nodesRef.current[index].root = node; }} className={styles.character + (robot ? " " + styles.robot : "")} visibility="hidden" data-character={index} data-type={robot ? "ai" : "human"}>
@@ -657,7 +814,7 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
       <canvas ref={landingEffectsRef} className={styles.landingEffects} aria-hidden="true" />
       <svg ref={heldOverlayRef} className={styles.heldOverlay} aria-hidden="true">
         {ENTITY_SLOTS.map((index) => {
-          const robot = index >= GAME_CONFIG.humanCount;
+          const robot = isRobotSlot(index);
           const headPath = robot ? ROBOT_PATH : HEAD_PATH;
           return (
             <g key={index} ref={(node) => { heldNodesRef.current[index].root = node; }} className={styles.character + (robot ? " " + styles.robot : "")} visibility="hidden">
@@ -675,17 +832,75 @@ export function CharacterPlayground({ active, resetWhenHidden, getTuning, restar
           );
         })}
       </svg>
-      <div ref={bubbleRef} className={styles.contextBubble} data-visible="false" role="status" aria-live="polite">
-        <h2 ref={bubbleTitleRef} className={styles.taskTitle}>Распределите людей по отделам</h2>
-        <p ref={bubbleTextRef} className={styles.taskHelper} data-visible="false" />
+      <div ref={taskHeaderRef} className={styles.taskHeader}>
+        <div ref={bubbleRef} className={styles.contextBubble} data-visible="false" inert aria-hidden="true">
+          <div className={styles.taskChrome}>
+            <div className={styles.taskPlaque}>
+              <span className={styles.taskIcon}><OfficeIcon name="task" /></span>
+              <span>Задание</span>
+            </div>
+            <div ref={clockModuleRef} className={styles.clockModule} aria-hidden="true" hidden>
+              <span className={styles.clockIcon}><OfficeIcon name="clock" /></span>
+              <span ref={countdownRef} className={styles.countdown} role="timer" aria-label="До конца раунда" />
+            </div>
+          </div>
+          <div className={styles.taskFace}>
+            <div className={styles.taskCopy} role="status" aria-live="polite">
+              <h2 ref={bubbleTitleRef} className={styles.taskTitle} tabIndex={-1}>Соберите команду</h2>
+              <p ref={finalCriteriaRef} className={styles.finalCriteria} />
+            </div>
+            <div className={styles.taskActions}>
+              <details ref={taskDetailsRef} className={styles.taskDetails} onKeyDown={(event) => {
+                if (event.key !== "Escape" || !event.currentTarget.open) return;
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }}>
+                <summary className={styles.detailsButton}>Подробнее</summary>
+                <div className={styles.taskDescription}>
+                  <p ref={bubbleTextRef} className={styles.taskHelper} aria-live="polite" />
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
       </div>
-      <div ref={reportRef} className={styles.report} data-visible="false" aria-hidden="true" role="status" aria-live="polite">
-        <h2>AI-ТРАНСФОРМАЦИЯ ЗАВЕРШЕНА</h2>
-        <p ref={verdictRef} className={styles.verdict} />
-        <dl className={styles.reportMetrics}>
-          {REPORT_ITEMS.map((item, index) => <div key={item.id}><dt>{item.label}</dt><dd><strong ref={(node) => { reportValuesRef.current[index] = node; }}>0</strong></dd></div>)}
-        </dl>
-        <button ref={restartRef} className={styles.restart} type="button" disabled={!active} onClick={() => runtimeRef.current?.restart()}>НАЧАТЬ ЗАНОВО</button>
+      <div ref={introRef} className={styles.overlay} role="dialog" aria-modal="true" aria-labelledby={introTitleId} aria-describedby={introDescriptionId} data-visible="false" inert aria-hidden="true"
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          event.preventDefault();
+          const body = briefingBodyRef.current;
+          if (body && body.scrollHeight > body.clientHeight && event.target !== body) body.focus();
+          else playFinalRef.current?.focus();
+        }}>
+        <div className={styles.briefingStack}>
+          <SimulatorPanel variant="briefing" title="Финальный раунд" titleId={introTitleId} bodyRef={briefingBodyRef}>
+            <ul className={styles.rulesList} id={introDescriptionId}>
+              <li><span className={styles.ruleIcon}><OfficeIcon name="clock" /></span><div><strong>30 секунд на раунд</strong></div></li>
+              <li><span className={styles.ruleIcon}><OfficeIcon name="task" /></span><div><strong>Каждые 10 секунд</strong><span>Меняются условия задания</span></div></li>
+              <li><span className={styles.ruleIcon}><OfficeIcon name="team" /></span><div><strong>Возвращайте сотрудников</strong><span>Роботы выталкивают их из отделов</span></div></li>
+            </ul>
+          </SimulatorPanel>
+          <button ref={playFinalRef} className={styles.primaryButton + " " + styles.playButton} type="button" disabled={!active} onClick={() => runtimeRef.current?.playFinal()}>
+            <span className={styles.buttonIcon}><OfficeIcon name="play" /></span><span>Играть</span>
+          </button>
+        </div>
+      </div>
+      <div ref={reportRef} className={styles.overlay} data-visible="false" inert aria-hidden="true" role="status" aria-live="polite">
+        <SimulatorPanel variant="report" title="Итоги раунда" action={
+          <button ref={restartRef} className={styles.primaryButton} type="button" disabled={!active} onClick={() => runtimeRef.current?.restart()}>
+            <span className={styles.buttonIcon}><OfficeIcon name="restart" /></span><span>Начать заново</span>
+          </button>
+        }>
+          <p ref={verdictRef} className={styles.panelCopy} />
+          <dl className={styles.reportMetrics}>
+            {REPORT_ITEMS.map((item, index) => (
+              <div key={item.id}>
+                <dt><span className={styles.resultIcon}><OfficeIcon name={item.icon} /></span>{item.label}</dt>
+                <dd><strong ref={(node) => { reportValuesRef.current[index] = node; }}>0</strong></dd>
+              </div>
+            ))}
+          </dl>
+        </SimulatorPanel>
       </div>
     </div>
   );

@@ -1,17 +1,18 @@
 import type { GamesSession } from "./session";
-import { useCallback, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useRef } from "react";
+// import { useCallback, useState } from "react";
+// import { motion } from "framer-motion";
 import type { GameProgress } from "./game-logic";
 import { GameFrame } from "./GameFrame";
 import { PixelPerfect, type PixelPerfectHandle } from "./PixelPerfect";
-import { CharacterPlayground } from "./CharacterPlayground";
-import styles from "./games-entry.module.css";
+// import { CharacterPlayground } from "./CharacterPlayground";
+// import styles from "./games-entry.module.css";
 import { PIXEL_PERFECT_COPY } from "./pixel-perfect-copy";
-import { createCeoRuntimeTuning } from "./ceo-simulator/runtime-tuning";
+// import { createCeoRuntimeTuning } from "./ceo-simulator/runtime-tuning";
 
-const GAME_SEQUENCE = ["pixel-perfect", "characters"] as const;
+// const GAME_SEQUENCE = ["pixel-perfect", "characters"] as const;
 
-export function GameModeShell({ session, active, resetWhenHidden, onProgress, onResult, onGameChange, onSequenceComplete }: {
+export function GameModeShell({ session, active, resetWhenHidden, onProgress, onResult, onGameChange }: {
   session: GamesSession;
   active: boolean;
   resetWhenHidden: boolean;
@@ -21,6 +22,10 @@ export function GameModeShell({ session, active, resetWhenHidden, onProgress, on
   onSequenceComplete?: () => void;
 }) {
   const gameRef = useRef<PixelPerfectHandle>(null);
+  useEffect(() => {
+    if (session.currentGameId === "characters") onGameChange?.("pixel-perfect");
+  }, [session.currentGameId, onGameChange]);
+  /* CEO Simulator is disabled; retain its setup and transition for later restoration.
   const [transitioning, setTransitioning] = useState(false);
   const [tuning] = useState(createCeoRuntimeTuning);
   const getTuning = useCallback(() => tuning, [tuning]);
@@ -34,9 +39,11 @@ export function GameModeShell({ session, active, resetWhenHidden, onProgress, on
     if (nextGameId) setTransitioning(true);
     else onSequenceComplete?.();
   };
+  */
   return (
-    <GameFrame label={isPlayground ? "Симулятор руководителя" : "Pixel Perfect"} footer={isPlayground ? null : <button className={styles.testWinButton} type="button" disabled={!active || transitioning} onClick={() => gameRef.current?.testWin()}>{PIXEL_PERFECT_COPY.testWin}</button>}>
-      {!isPlayground && <PixelPerfect
+    <GameFrame label="Pixel Perfect">
+      {/* Debug: <button className={styles.testWinButton} type="button" disabled={!active || transitioning} onClick={() => gameRef.current?.testWin()}>{PIXEL_PERFECT_COPY.testWin}</button> */}
+      <PixelPerfect
         ref={gameRef}
         active={active}
         resetWhenHidden={resetWhenHidden}
@@ -45,9 +52,9 @@ export function GameModeShell({ session, active, resetWhenHidden, onProgress, on
         description={PIXEL_PERFECT_COPY.description}
         onProgress={onProgress}
         onResult={onResult}
-        onComplete={onNext}
-      />}
-      {showPlayground && <motion.div
+        // onComplete={onNext}
+      />
+      {/* CEO Simulator: {showPlayground && <motion.div
         key="characters"
         style={{ position: "absolute", inset: 0, zIndex: 10, borderRadius: "inherit" }}
         initial={isPlayground ? false : { opacity: 0 }}
@@ -60,7 +67,7 @@ export function GameModeShell({ session, active, resetWhenHidden, onProgress, on
         }}
       >
         <CharacterPlayground active={active && isPlayground} resetWhenHidden={resetWhenHidden} getTuning={getTuning} restartCommand={0} />
-      </motion.div>}
+      </motion.div>} */}
     </GameFrame>
   );
 }

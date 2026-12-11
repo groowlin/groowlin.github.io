@@ -11,6 +11,6 @@
   will-change: auto;
   -webkit-backdrop-filter: blur(var(--progressive-blur));
   backdrop-filter: blur(var(--progressive-blur));
-  mask-image: linear-gradient(var(--progressive-blur-direction), transparent var(--progressive-blur-mask-start), #000 var(--progressive-blur-mask-end));
-  -webkit-mask-image: linear-gradient(var(--progressive-blur-direction), transparent var(--progressive-blur-mask-start), #000 var(--progressive-blur-mask-end));
+  mask-image: var(--progressive-blur-mask-image, linear-gradient(var(--progressive-blur-direction), transparent var(--progressive-blur-mask-start), #000 var(--progressive-blur-mask-end)));
+  -webkit-mask-image: var(--progressive-blur-mask-image, linear-gradient(var(--progressive-blur-direction), transparent var(--progressive-blur-mask-start), #000 var(--progressive-blur-mask-end)));
 }

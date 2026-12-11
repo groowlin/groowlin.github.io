@@ -20,8 +20,10 @@
   --games-title-line-height: 0.95;
   --games-mascot-width: 125px;
   --games-mascot-height: 72px;
+  --games-closed-mascot-width: calc(125px * 56 / 72);
+  --games-closed-mascot-height: 56px;
   --games-case-gap: 80px;
-  --games-closed-height: calc(var(--games-case-gap) + var(--games-mascot-height));
+  --games-closed-height: calc(var(--games-case-gap) + var(--games-closed-mascot-height));
   --games-return-offset: calc(100svh + var(--games-mascot-height) - var(--games-closed-height));
   position: relative;
   margin-bottom: calc(-1 * var(--rhythm-title-block-top));
@@ -409,6 +411,10 @@
   overflow: clip;
   pointer-events: none;
 }
+.entryAnchor:has(.entry[data-mascot-open="false"]) {
+  --games-mascot-width: var(--games-closed-mascot-width);
+  --games-mascot-height: var(--games-closed-mascot-height);
+}
 .experience[data-phase="closed"] .entryAnchor {
   position: fixed;
   top: var(--games-closed-mascot-top, calc(100svh - var(--games-mascot-height)));
@@ -435,7 +441,7 @@
   cursor: pointer;
   pointer-events: auto;
 }
-.entry img { grid-area: 1 / 1; display: block; }
+.entry img { grid-area: 1 / 1; display: block; width: 100%; height: 100%; }
 .experience[data-presence="pending"] .entry { visibility: hidden; }
 .experience[data-route-active="false"] {
   position: fixed;

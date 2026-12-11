@@ -7,6 +7,7 @@ export type ProgressiveBlurLayer = {
   blur: number;
   maskStart: number;
   maskEnd: number;
+  maskImage?: string;
 };
 
 type Props = {
@@ -26,6 +27,7 @@ type LayerStyle = CSSProperties & {
   "--progressive-blur-mask-start": string;
   "--progressive-blur-mask-end": string;
   "--progressive-blur-direction": string;
+  "--progressive-blur-mask-image"?: string;
 };
 
 export function ProgressiveBlur({ direction, layers }: Props) {
@@ -37,6 +39,7 @@ export function ProgressiveBlur({ direction, layers }: Props) {
         "--progressive-blur-mask-start": `${layer.maskStart}%`,
         "--progressive-blur-mask-end": `${layer.maskEnd}%`,
         "--progressive-blur-direction": GRADIENT_DIRECTIONS[direction],
+        "--progressive-blur-mask-image": layer.maskImage,
       };
 
       return <span key={index} className={styles.layer} data-blur-step={index} style={style} aria-hidden="true" />;

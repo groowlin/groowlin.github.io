@@ -1,18 +1,26 @@
 .button {
+  --scroll-top-hit-size: 44px;
+  --scroll-top-hit-inset: calc((var(--scroll-top-hit-size) - 36px) / 2);
   position: fixed;
-  right: var(--space-3xl);
-  bottom: var(--space-3xl);
-  width: calc(36px + var(--space-3xl));
-  height: calc(36px + var(--space-3xl));
+  left: min(
+    calc(
+      min(100% - var(--layout-main-padding-x), (100% + var(--page-max-width)) / 2)
+      + var(--home-section-gap) - var(--scroll-top-hit-inset)
+    ),
+    calc(100% - 36px - var(--scroll-top-hit-inset) - var(--space-2xl))
+  );
+  bottom: calc(var(--home-section-title-gap) - var(--scroll-top-hit-inset));
+  width: var(--scroll-top-hit-size);
+  height: var(--scroll-top-hit-size);
   padding: 0;
   border: 0;
   background: transparent;
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transform: translate3d(0, 12px, 0);
+  transform: translate3d(0, 40px, 0) scale(0.925);
   transition:
-    opacity 0.2s ease,
+    opacity 0.36s ease,
     transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 80;
   -webkit-appearance: none;
@@ -22,7 +30,7 @@
 .button[data-visible="true"] {
   opacity: 1;
   pointer-events: auto;
-  transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
 .button:focus-visible {
@@ -31,129 +39,84 @@
 
 .visual {
   position: absolute;
-  right: var(--space-sm);
-  bottom: var(--space-sm);
+  right: var(--scroll-top-hit-inset);
+  bottom: var(--scroll-top-hit-inset);
   display: block;
   width: 36px;
   height: 36px;
-  overflow: hidden;
-  transform-origin: bottom center;
+  border-radius: var(--home-bubble-radius);
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--color-gray-35);
+  outline: 1px solid transparent;
+  scale: 1;
+  pointer-events: none;
   transition:
-    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    background-color 320ms ease-in-out,
+    scale 320ms ease-in-out,
+    outline-color 320ms ease-in-out;
 }
 
 .button:focus-visible .visual {
-  outline: 2px solid var(--color-black);
-  outline-offset: 4px;
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
 }
 
 .iconFrame {
+  position: relative;
   display: block;
   width: 36px;
-  height: 68px;
+  height: 36px;
 }
 
 .icon {
   display: block;
   width: 36px;
-  height: 68px;
-  color: var(--color-white);
-  filter: drop-shadow(0 16px 40px var(--black-08));
+  height: 36px;
+  color: var(--color-gray-700);
 }
 
 .background {
-  fill: var(--color-black);
-  transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-  height: 36px;
+  display: none;
 }
 
 .head {
   fill: currentColor;
 }
 
-.shaft {
-  fill: currentColor;
-  opacity: 0;
-  transform: translateY(-14px) scaleY(0.3);
-  transform-box: fill-box;
-  transform-origin: top center;
-  transition:
-    opacity 0.18s ease,
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 @media (hover: hover) and (pointer: fine) {
-  .button:hover .visual,
-  .button:focus-visible .visual {
-    height: 68px;
-    transform: scale(1.06);
-  }
-
-  .button:hover .background,
-  .button:focus-visible .background {
-    height: 68px;
-  }
-
-  .button:hover .shaft,
-  .button:focus-visible .shaft {
-    opacity: 1;
-    transform: translateY(0) scaleY(1);
-  }
-}
-
-@media (max-width: 1180px) {
-  .button {
-    right: var(--space-3xl);
-    bottom: var(--space-3xl);
-    width: calc(36px + var(--space-3xl));
-    height: calc(36px + var(--space-3xl));
-  }
-
-  .visual {
-    right: var(--space-sm);
-    bottom: var(--space-sm);
+  .button:hover .surface {
+    background-color: #f0f3f6;
+    scale: 1.1;
+    outline-color: color-mix(in srgb, #f0f3f6 95%, black);
   }
 }
 
 @media (max-width: 768px) {
   .button {
-    right: var(--space-2xl);
-    bottom: calc(var(--space-2xl) + 36px + var(--space-lg));
-    width: 36px;
-    height: 36px;
-  }
-
-  .visual {
-    right: var(--space-0);
-    bottom: var(--space-0);
-    height: 36px;
-    transform: none;
-  }
-
-  .background {
-    height: 36px;
-  }
-
-  .shaft {
-    opacity: 0;
-    transform: translateY(-14px) scaleY(0.3);
+    left: auto;
+    right: calc(var(--space-2xl) - var(--scroll-top-hit-inset));
   }
 }
 
 @media (hover: none), (pointer: coarse) {
   .button {
     display: none;
-    width: 36px;
-    height: 36px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .button,
-  .visual,
-  .background,
-  .shaft {
+  .surface {
     transition: none;
+  }
+
+  .surface,
+  .button:hover .surface {
+    scale: 1;
   }
 }

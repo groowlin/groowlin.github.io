@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ScrollArrowHead } from "@/components/navigation/ScrollArrowHead";
 import styles from "@/components/sections/scroll-to-top-button.module.css";
@@ -9,6 +10,11 @@ const VISIBILITY_VIEWPORT_RATIO = 0.5;
 
 export function ScrollToTopButton() {
   const [isVisible, setIsVisible] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const surfaceScaleX = useMotionValue(1);
+  const surfaceScaleY = useMotionValue(1);
+  const surfaceScaleXAnimationRef = useRef<{ stop: () => void } | null>(null);
+  const surfaceScaleYAnimationRef = useRef<{ stop: () => void } | null>(null);
   const isHydrated = useSyncExternalStore(
     () => () => undefined,
     () => true,
@@ -31,7 +37,44 @@ export function ScrollToTopButton() {
     };
   }, []);
 
+  useEffect(() => {
+    if (reducedMotion) {
+      surfaceScaleXAnimationRef.current?.stop();
+      surfaceScaleYAnimationRef.current?.stop();
+      surfaceScaleX.set(1);
+      surfaceScaleY.set(1);
+    }
+
+    return () => {
+      surfaceScaleXAnimationRef.current?.stop();
+      surfaceScaleYAnimationRef.current?.stop();
+    };
+  }, [reducedMotion, surfaceScaleX, surfaceScaleY]);
+
   const handleClick = () => {
+    if (!reducedMotion) {
+      surfaceScaleXAnimationRef.current?.stop();
+      surfaceScaleYAnimationRef.current?.stop();
+      surfaceScaleXAnimationRef.current = animate(
+        surfaceScaleX,
+        [surfaceScaleX.get(), 0.92, 1.04, 0.99, 1],
+        {
+          duration: 0.56,
+          times: [0, 0.18, 0.46, 0.76, 1],
+          ease: ["easeOut", "easeInOut", "easeOut", "easeInOut"]
+        }
+      );
+      surfaceScaleYAnimationRef.current = animate(
+        surfaceScaleY,
+        [surfaceScaleY.get(), 1.22, 0.97, 1.02, 1],
+        {
+          duration: 0.56,
+          times: [0, 0.18, 0.46, 0.76, 1],
+          ease: ["easeOut", "easeInOut", "easeOut", "easeInOut"]
+        }
+      );
+    }
+
     window.scrollTo({
       top: 0,
       behavior: "smooth"
@@ -52,22 +95,18 @@ export function ScrollToTopButton() {
       type="button"
     >
       <span aria-hidden="true" className={styles.visual}>
+        <motion.span
+          className={styles.surface}
+          style={{ scaleX: surfaceScaleX, scaleY: surfaceScaleY }}
+        />
         <span className={styles.iconFrame}>
           <svg
             className={styles.icon}
             fill="none"
-            viewBox="0 0 36 68"
+            viewBox="0 0 36 36"
             xmlns="http://www.w3.org/2000/svg"
           >
             <ScrollArrowHead backgroundClassName={styles.background} headClassName={styles.head} />
-            <rect
-              className={styles.shaft}
-              height="38.6327"
-              rx="1.12665"
-              width="2.2533"
-              x="16.3872"
-              y="16.8668"
-            />
           </svg>
         </span>
       </span>

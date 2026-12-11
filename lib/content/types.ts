@@ -85,12 +85,20 @@ export interface HomePreview {
   fullVideoSources?: MediaAssetSource[];
 }
 
+export interface HomeWorkDisplay {
+  title: string;
+  product: string;
+  primaryMetric: string;
+}
+
 export interface HomeWorkEntry {
   kind?: "work";
   label: string;
   subtitle: string;
   href: string;
   preview: HomePreview;
+  homeDisplay?: HomeWorkDisplay;
+  previewTitle?: string;
   previewCaption?: string;
   stickerSrcs?: string[];
 }
@@ -220,6 +228,8 @@ export interface WorkFrontmatter {
   subtitle: string;
   status: WorkCaseStatus;
   preview: HomePreview;
+  homeDisplay?: HomeWorkDisplay;
+  previewTitle?: string;
   previewCaption?: string;
   shortSummary?: WorkCaseShortSummary;
   description: string;

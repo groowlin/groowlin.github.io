@@ -2,6 +2,8 @@
 
 import { type ComponentType, type RefObject, useEffect, useRef, useState } from "react";
 import styles from "./portfolio-motion-demo.module.css";
+import frozenTokens from "./portfolio-motion-demo-private/tokens.module.css";
+import { demoFont } from "./portfolio-motion-demo-private/font";
 
 type DemoRuntimeProps = { rootRef: RefObject<HTMLDivElement | null> };
 let runtimePromise: Promise<ComponentType<DemoRuntimeProps>> | null = null;
@@ -72,7 +74,7 @@ export function PortfolioMotionDemo() {
   }, []);
 
   return (
-    <div ref={rootRef} className={styles.root} data-page-reveal="" aria-hidden="true">
+    <div ref={rootRef} className={[styles.root, frozenTokens.root, demoFont.variable].join(" ")} data-page-reveal="" aria-hidden="true">
       <div className={styles.sceneViewport}>
         {Runtime ? <Runtime rootRef={rootRef} /> : null}
       </div>

@@ -13,13 +13,13 @@ import {
   type Variants
 } from "framer-motion";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { TopCardArrow, TopCardVisual } from "@/components/navigation/TopCard";
-import homeStyles from "@/components/home/home-showcase.module.css";
-import topCardStyles from "@/components/navigation/top-card.module.css";
-import shellStyles from "@/components/shell/site-shell.module.css";
-import shortModeStyles from "@/components/sections/work-short-summary-toggle.module.css";
-import type { TopCardContent } from "@/lib/content/types";
-import styles from "@/components/sections/portfolio-motion-demo.module.css";
+import { TopCardArrow, TopCardVisual } from "./portfolio-motion-demo-private/TopCard";
+import homeStyles from "./portfolio-motion-demo-private/home-showcase.module.css";
+import topCardStyles from "./portfolio-motion-demo-private/top-card.module.css";
+import shellStyles from "./portfolio-motion-demo-private/site-shell.module.css";
+import shortModeStyles from "./portfolio-motion-demo-private/work-short-summary-toggle.module.css";
+import type { TopCardContent } from "./portfolio-motion-demo-private/types";
+import styles from "./portfolio-motion-demo.module.css";
 
 const SCENE_TRANSITION_DURATION_SECONDS = 0.72;
 const SCENE_VISIBLE_DURATION_SECONDS = 0.72;

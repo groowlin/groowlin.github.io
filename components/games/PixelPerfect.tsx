@@ -138,7 +138,7 @@ function AttemptHeart({ spent }: { spent: boolean }) {
   </span>;
 }
 
-export function PixelPerfect({ ref, active, resetWhenHidden, progress, title, description, onProgress, onResult, onComplete }: Props) {
+export function PixelPerfect({ ref, active, resetWhenHidden, progress, title, description, onProgress, onResult }: Props) {
   const reduceMotion = useReducedMotion();
   const gridId = useId();
   const areaRef = useRef<HTMLDivElement>(null);
@@ -262,9 +262,18 @@ export function PixelPerfect({ ref, active, resetWhenHidden, progress, title, de
     const sequence = sequenceRef.current;
     lockedRef.current = true;
     setPhase("reset-exit");
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await wait(reduceMotion ? 0 : RESTART_CROSSFADE_MS);
     if (sequence !== sequenceRef.current) return;
-    onComplete?.();
+    updateProgress(EMPTY_PROGRESS);
+    const centered = centeredInitialPositions(boundsRef.current);
+    place([centered[1], centered[0]]);
+    stageRef.current = "play";
+    setStage("play");
+    setPhase("idle");
+    lockedRef.current = false;
+    requestAnimationFrame(() => {
+      if (sequence === sequenceRef.current) objectRef.current?.focus({ preventScroll: true });
+    });
   }
 
   async function returnObject(point: Point, sequence: number) {

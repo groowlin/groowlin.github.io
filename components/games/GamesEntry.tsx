@@ -154,7 +154,7 @@ export function GamesExperience({ routeActive, onExitComplete }: { routeActive: 
       const experienceTop = layoutTop(experience);
       const lastBottom = lastItem ? layoutTop(lastItem) + lastItem.offsetHeight : experienceTop;
       const css = getComputedStyle(experience);
-      const mascotHeight = parseFloat(css.getPropertyValue("--games-mascot-height"));
+      const mascotHeight = parseFloat(css.getPropertyValue("--games-closed-mascot-height"));
       const gap = parseFloat(css.getPropertyValue("--games-case-gap"));
       const closedBottom = Math.max(window.innerHeight, lastBottom + gap + mascotHeight, experienceTop);
       experience.style.setProperty("--games-closed-height", `${closedBottom - experienceTop}px`);

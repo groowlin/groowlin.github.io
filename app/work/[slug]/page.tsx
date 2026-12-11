@@ -2,8 +2,11 @@ import type { Metadata } from "next";
 import { WorkCaseAnalyticsTracker } from "@/components/analytics/WorkCaseAnalyticsTracker";
 import { notFound } from "next/navigation";
 import { WorkArticle } from "@/components/sections/WorkArticle";
+import { WorkNextCase } from "@/components/sections/WorkNextCase";
+import { WorkCaseMetrics } from "@/components/sections/WorkCaseMetrics";
 import { PortfolioMotionDemo } from "@/components/sections/PortfolioMotionDemo";
-import { WorkShortSummaryButton, WorkShortSummaryProvider } from "@/components/sections/WorkShortSummaryToggle";
+import { WorkShortSummaryProvider } from "@/components/sections/WorkShortSummaryToggle";
+// import { WorkShortSummaryButton } from "@/components/sections/WorkShortSummaryToggle";
 import { SiteShell } from "@/components/shell/SiteShell";
 import { getWorkCase, getWorkSlugs } from "@/lib/content/work.server";
 import styles from "@/app/page-content.module.css";
@@ -42,20 +45,24 @@ export default async function WorkPage({ params }: WorkPageProps) {
   }
 
   return (
-    <WorkShortSummaryProvider shortSummary={entry.shortSummary}>
+    <WorkShortSummaryProvider caseSlug={slug} shortSummary={entry.shortSummary}>
       <WorkCaseAnalyticsTracker slug={slug} title={entry.summary.title} />
+      {/* Temporarily hidden in combined reading layout: <WorkShortSummaryButton /> */}
       <SiteShell
         title={entry.summary.title}
         subtitle={entry.summary.subtitle}
-        headerAction={<WorkShortSummaryButton />}
+        headerAction={<WorkCaseMetrics slug={slug} />}
         subtitleMuted={false}
         subtitleVariant="workMeta"
       >
         <div className={styles.stack}>
-          <WorkArticle
-            content={entry.content}
-            shortAfterContent={slug === "portfoliocase" ? <PortfolioMotionDemo /> : undefined}
-          />
+          <div>
+            <WorkArticle
+              content={entry.content}
+              shortAfterContent={slug === "portfoliocase" ? <PortfolioMotionDemo /> : undefined}
+            />
+            <WorkNextCase slug={slug} />
+          </div>
         </div>
       </SiteShell>
     </WorkShortSummaryProvider>

@@ -1,44 +1,32 @@
 "use client";
 
 import Link from "next/link";
+import { useRoundButtonShape } from "./RoundButton";
+import roundStyles from "./round-button.module.css";
 import {
   animate,
   motion,
   useMotionValue,
-  useMotionTemplate,
   useReducedMotion,
-  useSpring,
   useTransform,
   type MotionValue,
   type Variants
 } from "framer-motion";
-import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type HTMLAttributes, type MouseEvent } from "react";
 import { useNavigationLifecycle } from "@/components/navigation/NavigationLifecycleProvider";
-import { getExternalLinkProps, TopCard, TopCardArrow, TopCardVisual } from "@/components/navigation/TopCard";
+import { getExternalLinkProps, TopCard, TopCardAvatarHover, TopCardVisual } from "@/components/navigation/TopCard";
 import { getTopCardForPathname, normalizePathname } from "@/components/navigation/top-card-routing";
 import type { TopCardContent, TopCardVariant } from "@/lib/content/types";
 import styles from "@/components/shell/site-shell.module.css";
-import cardStyles from "@/components/navigation/top-card.module.css";
 
 interface AnimatedTopCardProps {
   className?: string;
   topCards: Record<TopCardVariant, TopCardContent>;
   workSlugs: string[];
-}
-
-function TopCardSizing({ topCards, className }: Pick<AnimatedTopCardProps, "topCards" | "className">) {
-  return (
-    <div className={styles.topCardSizing} aria-hidden="true">
-      {Object.entries(topCards).map(([variant, card]) => (
-        <TopCardVisual
-          key={variant}
-          card={card}
-          className={[className, styles.topCardSizingVisual].filter(Boolean).join(" ")}
-          showArrow={false}
-        />
-      ))}
-    </div>
-  );
+  forceInitialReveal?: boolean;
+  fixedCard?: TopCardContent;
+  keepWorkAvatar?: boolean;
+  aboutBackHref?: string;
 }
 
 interface TopCardTarget {
@@ -54,8 +42,10 @@ interface TopCardSnapshot extends TopCardTarget {
 interface AnimatedTopCardWheelProps extends AnimatedTopCardProps {
   committedCard: TopCardContent;
   committedIdentity: string;
-  homeBackgroundHeld: boolean;
   shouldRevealInitially: boolean;
+  hoverStageProps: Pick<HTMLAttributes<HTMLDivElement>, "onClickCapture" | "onPointerEnter" | "onPointerLeave" | "onFocusCapture"> & {
+    "data-avatar-hover-dismissed": boolean;
+  };
 }
 
 interface TopCardWheelLayerProps {
@@ -71,22 +61,23 @@ interface StoppableAnimation {
 const EXPRESSIVE_EASING = [0.22, 1, 0.36, 1] as const;
 const STANDARD_EASING = [0.4, 0, 0.2, 1] as const;
 const TRACK_DURATION_SECONDS = 0.42;
+const INITIAL_REVEAL_DURATION_SECONDS = 1.24;
+const INITIAL_REVEAL_DELAY_SECONDS = 0.08;
+const DOCKED_SWITCH_DELAY_MS = 240;
 const OPACITY_TRAVEL_PERCENT = 64;
-const CONTENT_EDGE_SCALE = 1 / 1.5;
-const SURFACE_SHAPE_DURATION_SECONDS = 0.56;
+const CONTENT_EDGE_SCALE = 1 - (1 - 1 / 1.5) * 2;
 const CONTENT_REVEAL_VARIANTS: Variants = {
   hidden: {
     opacity: 0.22,
-    filter: "blur(18px)",
-    scale: 0.985
+    filter: "blur(18px)"
   },
   revealed: {
     opacity: 1,
     filter: "blur(0px)",
     scale: 1,
     transition: {
-      duration: 1.24,
-      delay: 0.08,
+      duration: INITIAL_REVEAL_DURATION_SECONDS,
+      delay: INITIAL_REVEAL_DELAY_SECONDS,
       ease: EXPRESSIVE_EASING
     }
   },
@@ -141,7 +132,7 @@ function TopCardWheelLayer({ className, snapshot, trackOffset }: TopCardWheelLay
         willChange: "opacity, transform"
       }}
     >
-      <TopCardVisual card={snapshot.card} className={className} showArrow={false} />
+      <TopCardVisual card={snapshot.card} className={[className, styles.topCardSnapshotVisual].filter(Boolean).join(" ")} showArrow={false} hideText />
     </motion.div>
   );
 }
@@ -150,12 +141,15 @@ function AnimatedTopCardWheel({
   className,
   committedCard,
   committedIdentity,
-  homeBackgroundHeld,
+  fixedCard,
+  aboutBackHref,
+  keepWorkAvatar,
   shouldRevealInitially,
+  hoverStageProps,
   topCards,
   workSlugs
 }: AnimatedTopCardWheelProps) {
-  const { navigateWithContentExit } = useNavigationLifecycle();
+  const { navigateWithContentExit, isBrowserNavigation, subscribeBrowserNavigation } = useNavigationLifecycle();
   const initialSnapshot: TopCardSnapshot = {
     card: committedCard,
     identity: committedIdentity,
@@ -168,124 +162,30 @@ function AnimatedTopCardWheel({
   const nextInstanceRef = useRef(1);
   const nextSlotRef = useRef(1);
   const observedCommittedIdentityRef = useRef(committedIdentity);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const initialRevealRequestedRef = useRef(shouldRevealInitially);
+  const initialRevealUntilRef = useRef(0);
+  const wheelUntilRef = useRef(0);
+  const shapeUntilRef = useRef(0);
+  const pendingSwitchRef = useRef<{ target: TopCardTarget; timer: number } | null>(null);
   const trackRunIdRef = useRef(0);
   const trackAnimationRef = useRef<StoppableAnimation | null>(null);
-  const surfaceScaleXAnimationRef = useRef<StoppableAnimation | null>(null);
-  const surfaceScaleYAnimationRef = useRef<StoppableAnimation | null>(null);
   const trackOffset = useMotionValue(0);
-  const surfaceScaleX = useMotionValue(1);
-  const surfaceScaleY = useMotionValue(1);
+  const {
+    scaleX: surfaceScaleX, scaleY: surfaceScaleY,
+    inverseScaleX: surfaceInverseScaleX, inverseScaleY: surfaceInverseScaleY,
+    animateShape: animateSurfaceShape, resetShape: resetSurfaceShape
+  } = useRoundButtonShape();
   const trackY = useTransform(trackOffset, (latestOffset) => `${latestOffset}%`);
-  const surfaceInverseScaleX = useTransform(surfaceScaleX, (latestScale) => 1 / latestScale);
-  const surfaceInverseScaleY = useTransform(surfaceScaleY, (latestScale) => 1 / latestScale);
-  const shiftXRaw = useMotionValue(0);
-  const shiftYRaw = useMotionValue(0);
-  const tiltXRaw = useMotionValue(0);
-  const tiltYRaw = useMotionValue(0);
-  const originXRaw = useMotionValue(50);
-  const originYRaw = useMotionValue(50);
-  const shiftX = useSpring(shiftXRaw, { stiffness: 300, damping: 24, mass: 0.75 });
-  const shiftY = useSpring(shiftYRaw, { stiffness: 300, damping: 24, mass: 0.75 });
-  const tiltX = useSpring(tiltXRaw, { stiffness: 360, damping: 30, mass: 0.65 });
-  const tiltY = useSpring(tiltYRaw, { stiffness: 360, damping: 30, mass: 0.65 });
-  const originX = useSpring(originXRaw, { stiffness: 460, damping: 42, mass: 0.74 });
-  const originY = useSpring(originYRaw, { stiffness: 460, damping: 42, mass: 0.74 });
-  const hoverOrigin = useMotionTemplate`${originX}% ${originY}%`;
-  const highlightY = useMotionTemplate`${originY}%`;
-  const contentShiftX = useMotionTemplate`${shiftX}px`;
-  const contentShiftY = useMotionTemplate`${shiftY}px`;
-  const hoverContentRef = useRef<HTMLDivElement | null>(null);
-  const contentReturnRef = useRef<Animation | null>(null);
-  const contentHandoffFramesRef = useRef<number[]>([]);
-  const isHome = committedCard.variant === "to-profile";
-
-  const clearContentHandoff = useCallback(() => {
-    contentHandoffFramesRef.current.forEach((frame) => window.cancelAnimationFrame(frame));
-    contentHandoffFramesRef.current = [];
-  }, []);
-
-  useLayoutEffect(() => () => {
-    clearContentHandoff();
-    contentReturnRef.current?.cancel();
-  }, [clearContentHandoff]);
-
-  function handlePointerEnter(event: MouseEvent<HTMLAnchorElement>) {
-    const content = hoverContentRef.current;
-    if (content && contentReturnRef.current) {
-      const currentTransform = getComputedStyle(content).transform;
-      content.style.transition = "none";
-      content.style.transform = currentTransform;
-      contentReturnRef.current.cancel();
-      contentReturnRef.current = null;
-      clearContentHandoff();
-      contentHandoffFramesRef.current.push(window.requestAnimationFrame(() => {
-        contentHandoffFramesRef.current.push(window.requestAnimationFrame(() => {
-          content.style.removeProperty("transition");
-          content.style.removeProperty("transform");
-          contentHandoffFramesRef.current = [];
-        }));
-      }));
-    }
-    updatePointerMotion(event);
-  }
-
-  function handlePointerLeave() {
-    const content = hoverContentRef.current;
-    if (isHome && content) {
-      const currentTransform = getComputedStyle(content).transform;
-      clearContentHandoff();
-      contentReturnRef.current?.cancel();
-      content.style.removeProperty("transition");
-      content.style.removeProperty("transform");
-      const animation = content.animate(
-        [{ transform: currentTransform }, { transform: "translate3d(0, 0, 0)" }],
-        { duration: 600, easing: "cubic-bezier(0.4, 0, 0.2, 1)" }
+  const updateHoverGate = useCallback(() => {
+    const now = performance.now();
+    if (stageRef.current) {
+      stageRef.current.dataset.avatarMotionBusy = String(
+        now < initialRevealUntilRef.current || now < wheelUntilRef.current ||
+        now < shapeUntilRef.current || Boolean(pendingSwitchRef.current)
       );
-      contentReturnRef.current = animation;
-      animation.onfinish = () => {
-        if (contentReturnRef.current === animation) contentReturnRef.current = null;
-      };
     }
-    resetPointerMotion();
-  }
-
-  const resetPointerMotion = useCallback(() => {
-    shiftXRaw.set(0);
-    shiftYRaw.set(0);
-    tiltXRaw.set(0);
-    tiltYRaw.set(0);
-    originXRaw.set(50);
-    originYRaw.set(50);
-  }, [originXRaw, originYRaw, shiftXRaw, shiftYRaw, tiltXRaw, tiltYRaw]);
-
-  useLayoutEffect(() => {
-    if (!isHome) {
-      resetPointerMotion();
-      clearContentHandoff();
-      contentReturnRef.current?.cancel();
-      contentReturnRef.current = null;
-      hoverContentRef.current?.style.removeProperty("transition");
-      hoverContentRef.current?.style.removeProperty("transform");
-    }
-  }, [clearContentHandoff, isHome, resetPointerMotion]);
-
-  function updatePointerMotion(event: MouseEvent<HTMLAnchorElement>) {
-    if (!isHome || !window.matchMedia("(any-hover: hover)").matches) return;
-
-    const rect = event.currentTarget.getBoundingClientRect();
-    const width = Math.max(1, rect.width);
-    const height = Math.max(1, rect.height);
-    const nx = clamp((event.clientX - rect.left - width / 2) / (width / 2), -1, 1);
-    const ny = clamp((event.clientY - rect.top - height / 2) / (height / 2), -1, 1);
-    const softShift = (value: number) => Math.sign(value) * (1 - (1 - Math.abs(value)) ** (1 / 1.4));
-    shiftXRaw.set(16 * softShift(nx));
-    shiftYRaw.set(10 * softShift(ny));
-    tiltXRaw.set(-ny * 1.25);
-    tiltYRaw.set(nx * 0.85);
-    originXRaw.set(30 + 40 * clamp((event.clientX - rect.left) / width, 0, 1));
-    originYRaw.set(30 + 40 * clamp((event.clientY - rect.top) / height, 0, 1));
-  }
-
+  }, []);
   const appendSnapshot = useCallback(
     (target: TopCardTarget) => {
       const snapshot: TopCardSnapshot = {
@@ -304,6 +204,8 @@ function AnimatedTopCardWheel({
       const runId = trackRunIdRef.current + 1;
       trackRunIdRef.current = runId;
       trackAnimationRef.current?.stop();
+      wheelUntilRef.current = performance.now() + TRACK_DURATION_SECONDS * 1000 * 0.98;
+      updateHoverGate();
 
       const nextAnimation = animate(trackOffset, -snapshot.slot * 100, {
         duration: TRACK_DURATION_SECONDS,
@@ -317,6 +219,8 @@ function AnimatedTopCardWheel({
         }
 
         trackAnimationRef.current = null;
+        wheelUntilRef.current = 0;
+        updateHoverGate();
         const latestSnapshot = snapshotsRef.current.at(-1);
 
         if (!latestSnapshot) {
@@ -328,15 +232,47 @@ function AnimatedTopCardWheel({
         setSnapshots(settledSnapshots);
       });
     },
-    [trackOffset]
+    [trackOffset, updateHoverGate]
   );
 
+  const cancelPendingSwitch = useCallback(() => {
+    if (pendingSwitchRef.current) window.clearTimeout(pendingSwitchRef.current.timer);
+    pendingSwitchRef.current = null;
+    updateHoverGate();
+  }, [updateHoverGate]);
+
+  const replaceSnapshot = useCallback((target: TopCardTarget) => {
+    trackRunIdRef.current += 1;
+    trackAnimationRef.current?.stop();
+    trackAnimationRef.current = null;
+    resetSurfaceShape();
+    wheelUntilRef.current = 0;
+    shapeUntilRef.current = 0;
+    updateHoverGate();
+    trackOffset.set(0);
+    nextSlotRef.current = 1;
+    const snapshot = { ...target, instance: nextInstanceRef.current++, slot: 0 };
+    snapshotsRef.current = [snapshot];
+    setSnapshots([snapshot]);
+    setHasWheelStarted(true);
+  }, [resetSurfaceShape, trackOffset, updateHoverGate]);
+
   useLayoutEffect(() => {
+    if (isBrowserNavigation() || fixedCard) {
+      cancelPendingSwitch();
+      observedCommittedIdentityRef.current = committedIdentity;
+      replaceSnapshot({ card: committedCard, identity: committedIdentity });
+      return;
+    }
     if (observedCommittedIdentityRef.current === committedIdentity) {
       return;
     }
 
     observedCommittedIdentityRef.current = committedIdentity;
+
+    const pendingSwitch = pendingSwitchRef.current;
+    if (pendingSwitch?.target.identity === committedIdentity) return;
+    cancelPendingSwitch();
 
     if (snapshotsRef.current.some((snapshot) => snapshot.identity === committedIdentity)) {
       return;
@@ -346,42 +282,58 @@ function AnimatedTopCardWheel({
       card: committedCard,
       identity: committedIdentity
     });
-  }, [appendSnapshot, committedCard, committedIdentity]);
+  }, [appendSnapshot, cancelPendingSwitch, committedCard, committedIdentity, fixedCard, isBrowserNavigation, replaceSnapshot]);
+
+  useLayoutEffect(() => {
+    const unsubscribe = subscribeBrowserNavigation(() => {
+      cancelPendingSwitch();
+      // Stop an optimistic tape even when history resolves to the same route.
+      replaceSnapshot({ card: committedCard, identity: committedIdentity });
+    });
+    return () => {
+      cancelPendingSwitch();
+      unsubscribe();
+    };
+  }, [cancelPendingSwitch, committedCard, committedIdentity, replaceSnapshot, subscribeBrowserNavigation]);
 
   useLayoutEffect(
     () => () => {
       trackRunIdRef.current += 1;
       trackAnimationRef.current?.stop();
-      surfaceScaleXAnimationRef.current?.stop();
-      surfaceScaleYAnimationRef.current?.stop();
+      initialRevealUntilRef.current = 0;
+      wheelUntilRef.current = 0;
+      shapeUntilRef.current = 0;
     },
     []
   );
 
   const latestSnapshot = snapshots.at(-1) ?? initialSnapshot;
 
-  function animateSurfaceShape() {
-    surfaceScaleXAnimationRef.current?.stop();
-    surfaceScaleYAnimationRef.current?.stop();
-    surfaceScaleXAnimationRef.current = animate(
-      surfaceScaleX,
-      [surfaceScaleX.get(), 0.96, 1.02, 0.995, 1],
-      {
-        duration: SURFACE_SHAPE_DURATION_SECONDS,
-        times: [0, 0.18, 0.46, 0.76, 1],
-        ease: ["easeOut", "easeInOut", "easeOut", "easeInOut"]
-      }
-    );
-    surfaceScaleYAnimationRef.current = animate(
-      surfaceScaleY,
-      [surfaceScaleY.get(), 1.11, 0.985, 1.01, 1],
-      {
-        duration: SURFACE_SHAPE_DURATION_SECONDS,
-        times: [0, 0.18, 0.46, 0.76, 1],
-        ease: ["easeOut", "easeInOut", "easeOut", "easeInOut"]
-      }
-    );
-  }
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    initialRevealUntilRef.current = initialRevealRequestedRef.current
+      ? performance.now() + (INITIAL_REVEAL_DELAY_SECONDS + INITIAL_REVEAL_DURATION_SECONDS * 0.98) * 1000
+      : 0;
+    let frame = 0;
+    const tick = () => {
+      updateHoverGate();
+      frame = window.requestAnimationFrame(tick);
+    };
+    tick();
+    return () => {
+      window.cancelAnimationFrame(frame);
+      initialRevealUntilRef.current = 0;
+      delete stage.dataset.avatarMotionBusy;
+    };
+    // Initial reveal belongs to this mounted wheel, not subsequent route commits.
+  }, [updateHoverGate]);
+
+  const animateShapeWithHoverGate = () => {
+    shapeUntilRef.current = performance.now() + 560 * 0.98;
+    updateHoverGate();
+    animateSurfaceShape();
+  };
 
   function handleInteractionClick(event: MouseEvent<HTMLAnchorElement>) {
     if (
@@ -395,174 +347,200 @@ function AnimatedTopCardWheel({
       return;
     }
 
-    animateSurfaceShape();
-
+    const clickedAt = performance.now();
     const targetPathname = latestSnapshot.card.link;
 
     if (!targetPathname.startsWith("/") || targetPathname.startsWith("//")) {
+      cancelPendingSwitch();
+      animateShapeWithHoverGate();
       return;
     }
 
     event.preventDefault();
-    navigateWithContentExit(targetPathname);
-    const targetCard = getTopCardForPathname(targetPathname, topCards, workSlugs);
-    appendSnapshot({
+    if (fixedCard) {
+      animateShapeWithHoverGate();
+      navigateWithContentExit(targetPathname, { scroll: "restore" });
+      return;
+    }
+    if (keepWorkAvatar && aboutBackHref) {
+      // Case/About exchanges move existing layers; they never turn the tape.
+      animateShapeWithHoverGate();
+      navigateWithContentExit(targetPathname, { scroll: latestSnapshot.card.variant === "to-home" ? "restore" : "top" });
+      return;
+    }
+    const targetIsWork = keepWorkAvatar && workSlugs.some((slug) => normalizePathname(targetPathname) === `/work/${slug}`);
+    const targetCard = targetIsWork ? topCards["to-profile"] : normalizePathname(targetPathname) === "/about" && aboutBackHref
+      ? { ...topCards["to-home"], link: aboutBackHref, title: "Назад к кейсу", subtitle: "" }
+      : getTopCardForPathname(targetPathname, topCards, workSlugs);
+    const target = {
       card: targetCard,
-      identity: getCardIdentity(targetPathname, targetCard)
-    });
+      identity: getCardIdentity(targetIsWork ? "/" : targetPathname, targetCard)
+    };
+    const stage = stageRef.current;
+    const delaySwitch = (stage?.dataset.topCardSwitchDelayed !== undefined && normalizePathname(targetPathname) === "/") ||
+      pendingSwitchRef.current?.target.identity === target.identity;
+    if (stage) delete stage.dataset.topCardSwitchDelayed;
+    cancelPendingSwitch();
+    const startSwitch = () => {
+      animateShapeWithHoverGate();
+      appendSnapshot(target);
+    };
+    if (delaySwitch) {
+      const pendingSwitch = {
+        target,
+        timer: window.setTimeout(() => {
+          if (pendingSwitchRef.current !== pendingSwitch) return;
+          pendingSwitchRef.current = null;
+          startSwitch();
+        }, Math.max(0, DOCKED_SWITCH_DELAY_MS - (performance.now() - clickedAt)))
+      };
+      pendingSwitchRef.current = pendingSwitch;
+      updateHoverGate();
+    } else {
+      startSwitch();
+    }
+    navigateWithContentExit(targetPathname, { scroll: latestSnapshot.card.variant === "to-home" ? "restore" : "top" });
   }
 
   return (
     <motion.div
+      ref={stageRef}
       className={styles.topCardStage}
       data-top-card-stage=""
+      data-round-button=""
       data-top-card-variant={committedCard.variant}
-      data-home-background-held={homeBackgroundHeld || undefined}
+      {...hoverStageProps}
     >
-      <TopCardSizing topCards={topCards} className={className} />
+      <TopCardAvatarHover card={topCards["to-profile"]} />
       <motion.div
-        className={styles.topCardHoverVisual}
-        style={{
-          x: isHome ? shiftX : 0,
-          y: isHome ? shiftY : 0,
-          rotateX: isHome ? tiltX : 0,
-          rotateY: isHome ? tiltY : 0,
-          transformOrigin: hoverOrigin,
-          ["--lgy" as string]: highlightY
+        className={[styles.topCardSurface, roundStyles.surface].join(" ")}
+        initial={
+          shouldRevealInitially
+            ? {
+                opacity: 0.22,
+                filter: "blur(18px)"
+              }
+            : false
+        }
+        animate={{
+          opacity: 1,
+          filter: "blur(0px)",
+          scale: 1
         }}
+        transition={{
+          duration: INITIAL_REVEAL_DURATION_SECONDS,
+          delay: INITIAL_REVEAL_DELAY_SECONDS,
+          ease: EXPRESSIVE_EASING
+        }}
+        onAnimationComplete={() => {
+          initialRevealUntilRef.current = 0;
+          updateHoverGate();
+        }}
+        style={{ scaleX: surfaceScaleX, scaleY: surfaceScaleY }}
+        aria-hidden="true"
+      />
+      <motion.div
+        className={[
+          styles.topCardContentViewport,
+          hasWheelStarted ? styles.topCardContentViewportRoute : ""
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        initial={shouldRevealInitially ? "hidden" : false}
+        animate={hasWheelStarted ? "route" : "revealed"}
+        variants={CONTENT_REVEAL_VARIANTS}
+        style={{ scaleX: surfaceScaleX, scaleY: surfaceScaleY, willChange: "filter, opacity, transform" }}
       >
         <motion.div
-          className={[styles.topCardSurface, isHome ? cardStyles.homeGlass : ""].filter(Boolean).join(" ")}
-          initial={
-            shouldRevealInitially
-              ? {
-                  opacity: 0.22,
-                  filter: "blur(18px)",
-                  scale: 0.985
-                }
-              : false
-          }
-          animate={{
-            opacity: 1,
-            filter: "blur(0px)",
-            scale: 1
-          }}
-          transition={{
-            duration: 1.24,
-            delay: 0.08,
-            ease: EXPRESSIVE_EASING
-          }}
-          style={{ scaleX: surfaceScaleX, scaleY: surfaceScaleY }}
-          aria-hidden="true"
-        />
-      </motion.div>
-      <motion.div
-        ref={hoverContentRef}
-        className={styles.topCardHoverContent}
-        style={{
-          ["--item-shift-x" as string]: contentShiftX,
-          ["--item-shift-y" as string]: contentShiftY
-        }}
-      >
-        <motion.div
-          className={[
-            styles.topCardContentViewport,
-            hasWheelStarted ? styles.topCardContentViewportRoute : ""
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          initial={shouldRevealInitially ? "hidden" : false}
-          animate={hasWheelStarted ? "route" : "revealed"}
-          variants={CONTENT_REVEAL_VARIANTS}
-          style={{ scaleX: surfaceScaleX, scaleY: surfaceScaleY, willChange: "filter, opacity, transform" }}
+          className={styles.topCardViewportCounterScale}
+          style={{ scaleX: surfaceInverseScaleX, scaleY: surfaceInverseScaleY }}
         >
-          <motion.div
-            className={styles.topCardViewportCounterScale}
-            style={{ scaleX: surfaceInverseScaleX, scaleY: surfaceInverseScaleY }}
-          >
-            <motion.div className={styles.topCardTape} style={{ y: trackY, willChange: "transform" }}>
-              {snapshots.map((snapshot) => (
-                <TopCardWheelLayer
-                  key={snapshot.instance}
-                  snapshot={snapshot}
-                  trackOffset={trackOffset}
-                  className={className}
-                />
-              ))}
-            </motion.div>
+          <motion.div className={styles.topCardTape} style={{ y: trackY, willChange: "transform" }}>
+            {snapshots.map((snapshot) => (
+              <TopCardWheelLayer
+                key={snapshot.instance}
+                snapshot={snapshot}
+                trackOffset={trackOffset}
+                className={className}
+              />
+            ))}
           </motion.div>
         </motion.div>
+      </motion.div>
 
-        <motion.div
-          className={styles.topCardArrowReveal}
-          initial={shouldRevealInitially ? "hidden" : false}
-          animate={hasWheelStarted ? "route" : "revealed"}
-          variants={CONTENT_REVEAL_VARIANTS}
-        >
-          <motion.div
-            className={styles.topCardArrowSurfaceFollower}
-            style={{ scaleX: surfaceScaleX, scaleY: surfaceScaleY }}
-          >
-            <motion.div
-              className={styles.topCardArrowCounterScale}
-              style={{ scaleX: surfaceInverseScaleX, scaleY: surfaceInverseScaleY }}
-            >
-              <div className={styles.topCardArrowAnchor}>
-                <TopCardArrow className={styles.topCardStaticArrow} positioned={false} />
-              </div>
-            </motion.div>
-          </motion.div>
-        </motion.div>
-      </motion.div>
       <Link
         href={latestSnapshot.card.link}
         scroll={false}
         className={styles.topCardInteractionOverlay}
         aria-label={`${latestSnapshot.card.title}. ${latestSnapshot.card.subtitle}`}
+        data-navigation-scroll={latestSnapshot.card.variant === "to-home" ? "restore" : "top"}
         onClick={handleInteractionClick}
-        onMouseEnter={handlePointerEnter}
-        onMouseMove={updatePointerMotion}
-        onMouseLeave={handlePointerLeave}
         {...getExternalLinkProps(latestSnapshot.card.link)}
       />
     </motion.div>
   );
 }
 
-export function AnimatedTopCard({ className, topCards, workSlugs }: AnimatedTopCardProps) {
+export function AnimatedTopCard({ className, topCards, workSlugs, forceInitialReveal = false, fixedCard, keepWorkAvatar = false, aboutBackHref }: AnimatedTopCardProps) {
   const prefersReducedMotion = useReducedMotion();
-  const { classifyPathname, routeKey } = useNavigationLifecycle();
-  const committedCard = getTopCardForPathname(routeKey, topCards, workSlugs);
-  const committedIdentity = getCardIdentity(routeKey, committedCard);
-  const pathname = normalizePathname(routeKey);
-  const previousPathnameRef = useRef(pathname);
-  const [homeBackgroundHeld, setHomeBackgroundHeld] = useState(false);
+  const { classifyPathname, routeKey, navigateWithContentExit } = useNavigationLifecycle();
+  const isWork = workSlugs.some((slug) => normalizePathname(routeKey) === `/work/${slug}`);
+  const aboutCard = normalizePathname(routeKey) === "/about" && aboutBackHref
+    ? { ...topCards["to-home"], link: aboutBackHref, title: "Назад к кейсу", subtitle: "" }
+    : getTopCardForPathname(routeKey, topCards, workSlugs);
+  const persistentCaseAvatar = keepWorkAvatar && (isWork || (normalizePathname(routeKey) === "/about" && Boolean(aboutBackHref)));
+  const committedCard = fixedCard ?? (persistentCaseAvatar ? topCards["to-profile"] : aboutCard);
+  const committedIdentity = getCardIdentity(fixedCard || persistentCaseAvatar ? "/" : routeKey, committedCard);
+  const [hoverDismissed, setHoverDismissed] = useState(false);
+  const previousVariantRef = useRef(committedCard.variant);
 
   useLayoutEffect(() => {
-    const previousPathname = previousPathnameRef.current;
-    previousPathnameRef.current = pathname;
+    const previousVariant = previousVariantRef.current;
+    previousVariantRef.current = committedCard.variant;
+    if (previousVariant === "to-profile" || committedCard.variant !== "to-profile") return;
 
-    if (pathname !== "/" || previousPathname === "/") {
-      setHomeBackgroundHeld(false);
-      return;
+    setHoverDismissed(false);
+  }, [committedIdentity, committedCard.variant]);
+
+  const hoverStageProps: AnimatedTopCardWheelProps["hoverStageProps"] = {
+    "data-avatar-hover-dismissed": hoverDismissed,
+    onClickCapture: (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      setHoverDismissed(true);
+    },
+    onPointerEnter: () => {
+      setHoverDismissed(false);
+    },
+    onPointerLeave: () => {
+      setHoverDismissed(true);
+    },
+    onFocusCapture: (event) => {
+      if (
+        event.target.matches(":focus-visible") &&
+        !event.currentTarget.contains(event.relatedTarget)
+      ) setHoverDismissed(false);
     }
-
-    setHomeBackgroundHeld(true);
-    const timeout = window.setTimeout(() => setHomeBackgroundHeld(false), 2000);
-    return () => window.clearTimeout(timeout);
-  }, [pathname]);
+  };
 
   if (prefersReducedMotion) {
     return (
       <div
         className={styles.topCardStage}
         data-top-card-stage=""
+        data-round-button=""
         data-top-card-variant={committedCard.variant}
-        data-home-background-held={homeBackgroundHeld || undefined}
+        {...hoverStageProps}
+        onClick={(event) => {
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          navigateWithContentExit(committedCard.link, { scroll: committedCard.variant === "to-home" ? "restore" : "top" });
+        }}
       >
-        <TopCardSizing topCards={topCards} className={className} />
+        <TopCardAvatarHover card={topCards["to-profile"]} />
         <TopCard
           card={committedCard}
+          hideText
+          showArrow={false}
           className={[className, styles.topCardReduced].filter(Boolean).join(" ")}
         />
       </div>
@@ -573,9 +551,12 @@ export function AnimatedTopCard({ className, topCards, workSlugs }: AnimatedTopC
     <AnimatedTopCardWheel
       className={className}
       committedCard={committedCard}
+      fixedCard={fixedCard}
+      keepWorkAvatar={keepWorkAvatar}
+      aboutBackHref={keepWorkAvatar && isWork ? routeKey : aboutBackHref}
       committedIdentity={committedIdentity}
-      homeBackgroundHeld={homeBackgroundHeld}
-      shouldRevealInitially={classifyPathname(routeKey) === "initial"}
+      shouldRevealInitially={forceInitialReveal || classifyPathname(routeKey) === "initial"}
+      hoverStageProps={hoverStageProps}
       topCards={topCards}
       workSlugs={workSlugs}
     />

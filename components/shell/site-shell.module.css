@@ -1,5 +1,4 @@
 .main {
-  position: relative;
   min-height: 100vh;
   padding:
     var(--layout-main-padding-top)
@@ -40,9 +39,25 @@
 }
 
 .pageStack {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--rhythm-title-block-top);
+}
+
+.workShortModeToolbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+@media (max-width: 768px) {
+  .workShortModeToolbar {
+    display: none;
+  }
 }
 
 .revealStack {
@@ -66,28 +81,53 @@
   width: var(--home-top-card-width);
 }
 
+.scrollDockSlot {
+  position: relative;
+  width: max-content;
+  height: 44px;
+}
+
+.scrollDockMover {
+  position: relative;
+  width: max-content;
+  height: 44px;
+  pointer-events: none;
+}
+
+.scrollDockMover[data-scroll-dock-fixed] {
+  position: fixed;
+  z-index: 40;
+}
+
+.scrollDockMover .topCardStage[data-top-card-stage] {
+  width: var(--top-card-stacked-height);
+  min-width: var(--top-card-stacked-height);
+  max-width: none;
+  pointer-events: auto;
+}
+
 .topCardStage {
   position: relative;
   width: var(--home-top-card-width);
   min-height: calc(var(--home-avatar-size) + (var(--home-top-card-padding) * 2));
 }
 
+.topCardDetails {
+  margin-left: var(--home-rounding-compensation);
+}
+
 .topCardStage[data-top-card-stage] {
-  --top-card-extra-right: 20px;
+  --home-avatar-size: 40px;
+  --home-top-card-padding: calc(var(--space-2xs) / 2);
+  --home-top-card-radius: var(--radius-pill);
   --top-card-alignment-inset: var(--home-rounding-compensation);
   --top-card-offset: calc(var(--top-card-alignment-inset) - var(--home-top-card-padding));
-  --top-card-stacked-height: calc(
-    var(--home-avatar-size) + var(--home-top-card-content-gap) +
-    (var(--home-line-height-tight) * 2) + var(--home-micro-gap) +
-    (var(--home-top-card-padding) * 2)
-  );
-  min-height: var(--top-card-stacked-height);
-  width: max-content;
+  --top-card-stacked-height: calc(var(--home-avatar-size) + (var(--home-top-card-padding) * 2));
+  min-height: 0;
+  width: var(--top-card-stacked-height);
+  height: var(--top-card-stacked-height);
   max-width: calc(100% - var(--top-card-offset));
-  min-width: min(
-    calc(100% - var(--top-card-offset)),
-    calc(var(--home-avatar-size) + var(--home-top-card-content-gap) + var(--home-arrow-size) + (var(--home-top-card-padding) * 2) + var(--top-card-extra-right))
-  );
+  min-width: 0;
   margin-left: var(--top-card-offset);
 }
 
@@ -95,20 +135,13 @@
   width: 100%;
 }
 
-.topCardStage[data-top-card-stage] .topCardSizing {
-  display: grid;
-  width: max-content;
-  max-width: 100%;
-  height: var(--top-card-stacked-height);
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.topCardStage[data-top-card-stage] .topCardSizingVisual {
-  grid-area: 1 / 1;
-  width: max-content;
-  max-width: 100%;
-  padding-right: calc(var(--home-top-card-padding) + var(--top-card-extra-right));
+.topCardStage[data-top-card-stage] .topCardSnapshotVisual {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--home-avatar-size) + var(--home-top-card-padding) * 2);
+  height: calc(var(--home-avatar-size) + var(--home-top-card-padding) * 2);
+  transform: translate(-50%, -50%);
 }
 
 .topCardStage[data-top-card-stage] .topCardReduced {
@@ -123,39 +156,36 @@
 .topCardStage[data-top-card-stage] .topCardContentViewport {
   position: absolute;
   inset: 0;
-  height: var(--top-card-stacked-height);
+  height: 100%;
 }
 
-.topCardSurface {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--home-top-card-radius);
-  background-color: var(--home-top-card-bg);
-  transition: background-color 320ms ease-in-out;
-  pointer-events: none;
+.caseToolbar {
+  --top-card-toolbar-inset: var(--home-rounding-compensation);
+  margin-left: calc(var(--top-card-toolbar-inset) - var(--space-2xs) / 2);
+  position: relative;
+  height: 44px;
+  display: flex;
+  width: max-content;
+  align-items: center;
+  gap: var(--space-lg);
+  pointer-events: auto;
 }
 
-.topCardStage:hover .topCardSurface {
-  background-color: #f0f3f6;
+/* Apply alignment compensation once to the group, not to individual circles. */
+.caseToolbar .topCardStage[data-top-card-stage] {
+  margin-left: 0;
 }
 
-.topCardStage[data-top-card-stage] .topCardSurface {
-  background-color: transparent;
+.galleryOrbit {
+  z-index: 2;
+  visibility: hidden;
+  position: relative;
+  display: flex;
+  flex: none;
 }
 
-.topCardStage[data-top-card-stage]:hover .topCardSurface {
-  background-color: #f0f3f6;
-}
-
-.topCardStage[data-top-card-stage] .topCardStaticArrow {
-  opacity: 0;
-  transition: opacity 320ms ease-in-out;
-}
-
-.topCardStage[data-top-card-stage]:hover .topCardStaticArrow,
-.topCardStage[data-top-card-variant="to-home"] .topCardStaticArrow,
-.topCardStage[data-home-background-held="true"] .topCardStaticArrow {
-  opacity: 1;
+.galleryExit {
+  display: flex;
 }
 
 .topCardStage .topCard,
@@ -163,55 +193,14 @@
   background-color: transparent;
 }
 
-.topCardStage[data-top-card-stage]:hover .topCardReduced {
-  background-color: #f0f3f6;
-}
-
-.topCardStage[data-top-card-variant="to-home"] .topCardSurface,
-.topCardStage[data-top-card-variant="to-home"] .topCardReduced,
-.topCardStage[data-home-background-held="true"] .topCardSurface,
-.topCardStage[data-home-background-held="true"] .topCardReduced {
+.topCardStage[data-top-card-stage] .topCardSurface,
+.topCardStage[data-top-card-stage] .topCardReduced {
   background-color: var(--color-gray-35);
 }
 
-.topCardStage[data-top-card-variant="to-home"]:hover .topCardSurface,
-.topCardStage[data-top-card-variant="to-home"]:hover .topCardReduced {
+.topCardStage[data-top-card-stage]:hover .topCardSurface,
+.topCardStage[data-top-card-stage]:hover .topCardReduced {
   background-color: #f0f3f6;
-}
-
-.topCardStage[data-top-card-variant="to-profile"]:hover .topCardSurface,
-.topCardStage[data-top-card-variant="to-profile"]:hover .topCardReduced {
-  background-color: transparent;
-}
-
-.topCardStage[data-top-card-variant="to-profile"] {
-  perspective: 1400px;
-}
-
-.topCardHoverVisual {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-  pointer-events: none;
-}
-
-.topCardHoverContent {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  transform: translate3d(0, 0, 0);
-  will-change: transform;
-  transition: transform 600ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.topCardStage[data-top-card-variant="to-profile"]:hover .topCardHoverContent {
-  transform: translate3d(
-    calc(var(--item-shift-x, 0px) * 0.25),
-    calc(var(--item-shift-y, 0px) * 0.25),
-    0
-  );
-  transition-duration: 420ms;
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .topCardContentViewport {
@@ -276,15 +265,6 @@
   transform: translateY(-50%);
 }
 
-.topCardStage[data-top-card-stage] .topCardArrowCounterScale {
-  top: 0;
-}
-
-.topCardStage[data-top-card-stage] .topCardArrowAnchor {
-  top: calc(var(--home-top-card-padding) + (var(--home-avatar-size) - var(--home-arrow-size)) / 2);
-  transform: none;
-}
-
 .topCardStaticArrow {
   display: block;
   width: 100%;
@@ -341,6 +321,10 @@
 }
 
 @media (min-width: 768px) {
+  .topCardDetails {
+    margin-top: calc(var(--home-section-title-gap) - var(--rhythm-title-block-top));
+  }
+
   .main {
     display: flex;
     justify-content: center;
@@ -378,10 +362,6 @@
     --media-bleed-offset: var(--layout-mobile-content-inset);
   }
 
-  .inner {
-    width: 100%;
-  }
-
   .compensated {
     padding-inline: var(--layout-mobile-content-inset);
   }
@@ -395,23 +375,48 @@
     --top-card-alignment-inset: var(--layout-mobile-content-inset);
   }
 
-  .topCardStage:hover .topCardSurface,
-  .topCardStage[data-top-card-stage]:hover .topCardSurface,
-  .topCardStage[data-top-card-stage]:hover .topCardReduced,
-  .topCardStage[data-top-card-variant="to-home"]:hover .topCardSurface,
-  .topCardStage[data-top-card-variant="to-home"]:hover .topCardReduced {
-    background-color: var(--home-top-card-bg);
+  .topCardDetails {
+    margin-left: var(--layout-mobile-content-inset);
+    margin-right: var(--layout-mobile-content-inset);
   }
 
-  .topCardStage[data-top-card-variant="to-profile"]:hover .topCardSurface,
-  .topCardStage[data-top-card-variant="to-profile"]:hover .topCardReduced {
-    background-color: transparent;
+  .topCardStage:hover .topCardSurface,
+  .topCardStage[data-top-card-stage]:hover .topCardSurface,
+  .topCardStage[data-top-card-stage]:hover .topCardReduced {
+    background-color: var(--home-top-card-bg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .topCardStage[data-top-card-stage] .topCardSurface,
-  .topCardStage[data-top-card-stage] .topCardStaticArrow {
+  .topCardStage[data-top-card-stage]:hover .topCardSurface {
+    scale: 1;
+  }
+
+  .topCardStage[data-top-card-stage] .topCardSurface {
     transition: none;
+  }
+}
+
+.backStackSlot {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  visibility: hidden;
+}
+
+.avatarStackSlot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+}
+
+@media (max-width: 767px) {
+  .caseToolbar {
+    --top-card-toolbar-inset: var(--layout-mobile-content-inset);
   }
 }

@@ -98,6 +98,74 @@ function readPngDimensions(buffer: Buffer): MediaDimensions | null {
   };
 }
 
+function readWebpDimensions(buffer: Buffer): MediaDimensions | null {
+  if (
+    buffer.length < 20 ||
+    buffer.toString("ascii", 0, 4) !== "RIFF" ||
+    buffer.toString("ascii", 8, 12) !== "WEBP"
+  ) {
+    return null;
+  }
+
+  const containerEnd = buffer.readUInt32LE(4) + 8;
+  if (containerEnd < 20 || containerEnd > buffer.length) {
+    return null;
+  }
+
+  // WebP RIFF chunks include an extra padding byte for odd payload sizes.
+  // https://developers.google.com/speed/webp/docs/riff_container
+  let offset = 12;
+  while (offset + 8 <= containerEnd) {
+    const type = buffer.toString("ascii", offset, offset + 4);
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const contentStart = offset + 8;
+    const nextOffset = contentStart + chunkSize + (chunkSize % 2);
+    if (nextOffset > containerEnd) {
+      return null;
+    }
+
+    if (type === "VP8X") {
+      return chunkSize >= 10
+        ? {
+            width: buffer.readUIntLE(contentStart + 4, 3) + 1,
+            height: buffer.readUIntLE(contentStart + 7, 3) + 1
+          }
+        : null;
+    }
+
+    if (type === "VP8 ") {
+      if (
+        chunkSize < 10 ||
+        (buffer[contentStart] & 1) !== 0 ||
+        buffer.toString("hex", contentStart + 3, contentStart + 6) !== "9d012a"
+      ) {
+        return null;
+      }
+
+      const dimensions = {
+        width: buffer.readUInt16LE(contentStart + 6) & 0x3fff,
+        height: buffer.readUInt16LE(contentStart + 8) & 0x3fff
+      };
+      return hasUsableDimensions(dimensions) ? dimensions : null;
+    }
+
+    if (type === "VP8L") {
+      if (chunkSize < 5 || buffer[contentStart] !== 0x2f) {
+        return null;
+      }
+
+      const bits = buffer.readUInt32LE(contentStart + 1);
+      return bits >>> 29 === 0
+        ? { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 }
+        : null;
+    }
+
+    offset = nextOffset;
+  }
+
+  return null;
+}
+
 function readSvgDimensions(source: string): MediaDimensions | null {
   const svgTagMatch = source.match(/<svg\b[^>]*>/i);
   if (!svgTagMatch) {
@@ -219,6 +287,10 @@ function readLocalMediaDimensions(filePath: string): MediaDimensions | null {
 
   if (extension === ".png") {
     return readPngDimensions(fs.readFileSync(filePath));
+  }
+
+  if (extension === ".webp") {
+    return readWebpDimensions(fs.readFileSync(filePath));
   }
 
   if (extension === ".mp4") {

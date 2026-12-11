@@ -21,4 +21,3 @@ export function calculateMetrics(entities: GameEntity[], balance: Balance = WORK
   const hasActiveHumans = humans.length > 0;
   return { speed: hasActiveHumans ? clamp(rawSpeed + modifier.speed) : 0, quality: hasActiveHumans ? clamp(rawQuality + modifier.quality) : 0, budget: clamp(rawBudget + modifier.budget), rawSpeed, rawQuality, rawBudget, rawExpenses, activeHumans: humans.length, activeAI: robots.length, effectiveAI: effectiveAiZones.length, effectiveAiZones, baseSpeed, baseQuality, blockedBy };
 }
-export function calculateIncome({ speed, quality, budget }: Pick<GameMetrics, "speed" | "quality" | "budget">): number { const weights = GAME_CONFIG.report; return Math.round(speed * weights.speedMultiplier + quality * weights.qualityMultiplier + budget * weights.budgetMultiplier); }

@@ -1,0 +1,142 @@
+.button {
+  position: relative;
+  flex: none;
+  width: var(--round-button-size, calc(40px + var(--space-2xs)));
+  height: var(--round-button-size, calc(40px + var(--space-2xs)));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--round-button-surface-radius, var(--radius-pill));
+  background-color: var(--round-button-surface-background, var(--color-gray-35));
+  scale: 1;
+  outline: 1px solid transparent;
+  transition: background-color 320ms ease-in-out, scale 320ms ease-in-out, outline-color 320ms ease-in-out;
+  pointer-events: none;
+}
+
+:global([data-round-button]):hover .surface {
+  background-color: var(--round-button-hover-background, #f0f3f6);
+}
+
+@media (hover: hover) {
+  :global([data-round-button]):hover .surface {
+    scale: var(--round-button-hover-scale, 1.1);
+    outline-color: var(--round-button-hover-outline, color-mix(in srgb, #f0f3f6 95%, black));
+  }
+}
+
+.content {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.contentInner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.withLabel {
+  width: auto;
+  padding-inline: calc(var(--space-lg) * (1 - var(--round-button-collapse, 0)) + (calc(40px + var(--space-2xs)) - 24px) / 2 * var(--round-button-collapse, 0));
+  color: var(--text-muted);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-caption);
+  white-space: nowrap;
+}
+
+.withLabel .content {
+  position: relative;
+  height: 100%;
+}
+
+.withLabel .surface {
+  transition: background-color 320ms ease-in-out, scale 320ms ease-in-out, inset 320ms ease-in-out, outline-color 320ms ease-in-out;
+}
+
+@media (hover: hover) {
+  :global([data-round-button]).withLabel:hover .surface {
+    /* Match the circular button's 44px × 0.1 / 2 growth on each edge. */
+    inset: calc((40px + var(--space-2xs)) * -0.05 * (1 - var(--round-button-collapse, 0)));
+    scale: calc(1 + 0.1 * var(--round-button-collapse, 0));
+  }
+}
+
+.withLabel .contentInner {
+  gap: calc(var(--space-sm) * (1 - var(--round-button-collapse, 0)));
+}
+
+.label {
+  max-width: var(--round-button-label-max-width, none);
+  overflow: hidden;
+  opacity: calc(1 - var(--round-button-collapse, 0));
+  text-align: left;
+}
+
+.title,
+.subtitle {
+  display: block;
+}
+
+.subtitle {
+  font-size: var(--font-size-overline-xs);
+  line-height: var(--line-height-base);
+}
+
+.icon,
+.icon img {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.button:focus-visible:not([data-gallery-focus-restored]) {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  :global([data-round-button]):hover .surface {
+    background-color: var(--round-button-hover-background, var(--home-top-card-bg));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface { transition: none; }
+  .withLabel .surface { transition: none; }
+  :global([data-round-button]):hover .surface { scale: 1; }
+  :global([data-round-button]).withLabel:hover .surface { inset: 0; scale: 1; }
+}
+
+/* Suppress both author and UA outlines only during gallery focus restoration. */
+.button[data-gallery-focus-restored]:focus { outline: none; }
+
+/* Explicit toolbar owners gate contact hover; press motion never gates itself. */
+:global([data-avatar-dock-busy="true"]) [data-contact-button] .surface,
+:global([data-avatar-browser-fade-busy="true"]) [data-contact-button] .surface,
+:global([data-toolbar-navigation-pending="true"]) [data-contact-button] .surface {
+  background-color: var(--round-button-surface-background, var(--color-gray-35));
+  scale: 1;
+  outline-color: transparent;
+}
+
+:global([data-avatar-orbit]:not([inert]):has([data-avatar-motion-busy="true"])) ~ :global([data-contact-navigation]) [data-contact-button] .surface,
+:global([data-case-back]:not([inert]):has([data-avatar-motion-busy="true"])) ~ :global([data-contact-navigation]) [data-contact-button] .surface {
+  background-color: var(--round-button-surface-background, var(--color-gray-35));
+  scale: 1;
+  outline-color: transparent;
+}
+

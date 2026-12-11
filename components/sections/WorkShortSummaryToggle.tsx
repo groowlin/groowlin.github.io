@@ -22,12 +22,14 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { GalleryLightbox } from "@/components/media/GalleryLightbox";
+import { GalleryLightboxGroup, GalleryLightboxScope } from "@/components/media/GalleryLightboxScope";
 import { PageRevealSequence } from "@/components/motion/PageRevealSequence";
 import { getCurrentPath, trackMetricaGoal } from "@/lib/analytics/yandex-metrica";
 import styles from "@/components/sections/work-short-summary-toggle.module.css";
 import type { WorkCaseShortSummary } from "@/lib/content/types";
 
 interface WorkShortSummaryProviderProps {
+  caseSlug?: string;
   children: ReactNode;
   shortSummary?: WorkCaseShortSummary;
 }
@@ -93,11 +95,14 @@ const SHORT_SUMMARY_LABELS = new Set([
 ]);
 
 const SHORT_OVERVIEW_LABEL_SETS = [
+  ["Контекст", "Мой вклад", "Результат"],
+  ["Контекст", "Мой вклад"],
   ["Контекст", "Метрики", "Мой вклад", "Ограничение"],
   ["Продуктовая задача", "Решения", "Аналитика и развитие", "Автоматизация и AI"]
 ];
 
 interface WorkShortSummaryContextValue {
+  caseSlug?: string;
   displayMode: DisplayMode;
   hasToggled: boolean;
   shortSummary?: WorkCaseShortSummary;
@@ -154,7 +159,7 @@ function getShortSummaryBlocks(paragraph: string) {
     .filter(Boolean);
 }
 
-export function WorkShortSummaryProvider({ children, shortSummary }: WorkShortSummaryProviderProps) {
+export function WorkShortSummaryProvider({ children, shortSummary, caseSlug }: WorkShortSummaryProviderProps) {
   const [displayMode, setDisplayModeState] = useState<DisplayMode>("full");
   const [hasToggled, setHasToggled] = useState(false);
 
@@ -184,7 +189,7 @@ export function WorkShortSummaryProvider({ children, shortSummary }: WorkShortSu
   }
 
   return (
-    <WorkShortSummaryContext.Provider value={{ displayMode, hasToggled, shortSummary, setDisplayMode: updateDisplayMode, toggleDisplayMode }}>
+    <WorkShortSummaryContext.Provider value={{ caseSlug, displayMode, hasToggled, shortSummary, setDisplayMode: updateDisplayMode, toggleDisplayMode }}>
       {children}
     </WorkShortSummaryContext.Provider>
   );
@@ -217,6 +222,7 @@ export function WorkShortSummaryButton({ className }: WorkShortSummaryButtonProp
   const previousDisplayMode = useRef<DisplayMode>(displayMode);
   const isHoveredRef = useRef(false);
   const [isHovered, setIsHovered] = useState(false);
+  const [desktopToolbarTarget, setDesktopToolbarTarget] = useState<HTMLElement | null>(null);
   const [mobileGeometry, setMobileGeometry] = useState({ controlWidth: 0, controlHeight: 44, maxX: 0, thumbWidth: 0 });
   const [isMobileDragging, setIsMobileDragging] = useState(false);
   const [isMobileDragExpanded, setIsMobileDragExpanded] = useState(false);
@@ -274,6 +280,10 @@ export function WorkShortSummaryButton({ className }: WorkShortSummaryButtonProp
   } as CSSProperties;
 
   useEffect(() => {
+    setDesktopToolbarTarget(document.getElementById("work-short-mode-toolbar"));
+  }, []);
+
+  useEffect(() => {
     isHoveredRef.current = isHovered;
   }, [isHovered]);
 
@@ -318,6 +328,10 @@ export function WorkShortSummaryButton({ className }: WorkShortSummaryButtonProp
   }, [displayMode, isHydrated, isMobileViewport]);
 
   useEffect(() => {
+    if (!isMobileViewport && !desktopToolbarTarget) {
+      return;
+    }
+
     const targetX = isShortMode ? 44 : 0;
     const targetShellColor = isHoveredRef.current ? SHELL_HOVER_COLOR : SHELL_COLOR;
     const modeChanged = previousDisplayMode.current !== displayMode;
@@ -338,6 +352,8 @@ export function WorkShortSummaryButton({ className }: WorkShortSummaryButtonProp
     }
 
     if (!modeChanged) {
+      shellControls.set({ scaleX: 1, scaleY: 1, backgroundColor: targetShellColor });
+      thumbControls.set({ x: targetX, scaleX: 1, scaleY: 1 });
       return;
     }
 
@@ -402,7 +418,7 @@ export function WorkShortSummaryButton({ className }: WorkShortSummaryButtonProp
         }
       });
     })();
-  }, [displayMode, isShortMode, prefersReducedMotion, shellControls, thumbControls]);
+  }, [desktopToolbarTarget, displayMode, isMobileViewport, isShortMode, prefersReducedMotion, shellControls, thumbControls]);
 
   useEffect(() => {
     if (isFirstRender.current || isShellAnimating.current) {
@@ -814,7 +830,7 @@ export function WorkShortSummaryButton({ className }: WorkShortSummaryButtonProp
 
   return (
     <>
-      {isHydrated && isMobileViewport ? null : renderButton()}
+      {isHydrated && !isMobileViewport && desktopToolbarTarget ? createPortal(renderButton(), desktopToolbarTarget) : null}
       {isHydrated && isMobileViewport ? createPortal(renderFloatingControl(), document.body) : null}
     </>
   );
@@ -824,13 +840,13 @@ export function WorkShortSummaryContent({ children, shortAfterContent }: WorkSho
   const context = useWorkShortSummary();
 
   if (!context?.shortSummary) {
-    return <>{children}</>;
+    return <GalleryLightboxScope>{children}</GalleryLightboxScope>;
   }
 
   const { displayMode, hasToggled, shortSummary } = context;
 
   if (!shortSummary) {
-    return <>{children}</>;
+    return <GalleryLightboxScope>{children}</GalleryLightboxScope>;
   }
 
   const overviewBlocks = shortSummary.paragraphs.map((paragraph) => {
@@ -841,13 +857,20 @@ export function WorkShortSummaryContent({ children, shortAfterContent }: WorkSho
     overviewBlocks.length === labels.length
     && overviewBlocks.every((block, index) => block.label === labels[index] && block.body.length > 0)
   );
+  const isStandardOverview = hasOverview && (overviewBlocks.length === 2 || (overviewBlocks.length === 3 && overviewBlocks[2].label === "Результат"));
 
-  const content =
-    displayMode === "full" ? (
-      children
-    ) : (
-      <section className={styles.shortSummary} aria-label="Короткая версия кейса" data-work-short-summary="">
-        {hasOverview ? (
+  const shortContent = (
+      <section className={`${styles.shortSummary} ${isStandardOverview ? styles.standardSummary : ""}`} aria-label="Короткая версия кейса" data-work-short-summary="">
+        {isStandardOverview ? (
+          <div className={styles.shortSections}>
+            {overviewBlocks.map((block) => (
+              <section key={block.label} className={styles.shortSection} data-page-reveal="">
+                <h2 className={styles.shortOverviewLabel}>{block.label}</h2>
+                <p className={styles.shortOverviewValue}>{renderLineBreaks(block.body)}</p>
+              </section>
+            ))}
+          </div>
+        ) : hasOverview ? (
           <dl className={styles.shortOverview}>
             {overviewBlocks.map((block) => (
               <div key={block.label} className={styles.shortOverviewBlock} data-page-reveal="">
@@ -876,6 +899,16 @@ export function WorkShortSummaryContent({ children, shortAfterContent }: WorkSho
         {shortAfterContent}
       </section>
     );
+
+  const content = (
+    <GalleryLightboxScope>
+      <GalleryLightboxGroup group="short">{shortContent}</GalleryLightboxGroup>
+      <div className={styles.detailedDivider} data-work-detailed-divider="" data-page-reveal="">
+        <span>Подробный кейс</span>
+      </div>
+      <GalleryLightboxGroup group="full">{children}</GalleryLightboxGroup>
+    </GalleryLightboxScope>
+  );
 
   return <div className={styles.contentShell}>{hasToggled ? <PageRevealSequence key={displayMode}>{content}</PageRevealSequence> : content}</div>;
 }

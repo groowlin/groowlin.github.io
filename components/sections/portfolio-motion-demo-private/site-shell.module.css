@@ -1,0 +1,268 @@
+/* Frozen PortfolioMotionDemo snapshot from 2473cc21c57f7e624ae03e46673d234aa5da33b8. Never synchronize with production UI; update only by an explicit demo-specific request.
+ * Source: components/shell/site-shell.module.css.
+ * Rem units are frozen to their original 16px root equivalents.
+ */
+.main {
+  position: relative;
+  min-height: 100vh;
+  padding:
+    var(--layout-main-padding-top)
+    var(--layout-main-padding-x)
+    var(--layout-main-padding-bottom);
+}
+
+.main[data-trim-bottom-padding="true"] {
+  padding-bottom: var(--space-0);
+}
+
+.inner {
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-content-gap);
+}
+
+.headerBlock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-lg);
+  align-items: stretch;
+}
+
+.headerText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--layout-header-gap);
+}
+
+.headerAction {
+  display: flex;
+  align-self: stretch;
+  justify-self: end;
+}
+
+.pageStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rhythm-title-block-top);
+}
+
+.revealStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rhythm-title-block-bottom);
+}
+
+.headerStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rhythm-title-block-top);
+  margin-bottom: calc(var(--rhythm-title-block-bottom) - var(--layout-content-gap));
+}
+
+.headerStackHome {
+  margin-bottom: var(--rhythm-title-block-bottom);
+}
+
+.topCard {
+  width: var(--home-top-card-width);
+}
+
+.topCardStage {
+  position: relative;
+  width: var(--home-top-card-width);
+  min-height: calc(var(--home-avatar-size) + (var(--home-top-card-padding) * 2));
+}
+
+.topCardSurface {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--home-top-card-radius);
+  background-color: var(--home-top-card-bg);
+  transition: background-color 320ms ease-in-out;
+  pointer-events: none;
+}
+
+.topCardStage:hover .topCardSurface {
+  background-color: #f0f3f6;
+}
+
+.topCardStage .topCard,
+.topCardStage .topCard:hover {
+  background-color: transparent;
+}
+
+.topCardContentViewport {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: calc(var(--home-avatar-size) + (var(--home-top-card-padding) * 2));
+}
+
+.topCardContentViewportRoute {
+  overflow: hidden;
+  border-radius: var(--home-top-card-radius);
+}
+
+.topCardViewportCounterScale {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+}
+
+.topCardTape {
+  position: absolute;
+  inset: 0;
+}
+
+.topCardLayer {
+  position: absolute;
+  inset-inline: 0;
+  height: 100%;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+.topCardArrowReveal {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+
+.topCardArrowSurfaceFollower {
+  position: absolute;
+  inset: 0;
+  transform-origin: center;
+}
+
+.topCardArrowCounterScale {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 0;
+  height: 0;
+  transform-origin: center;
+}
+
+.topCardArrowAnchor {
+  position: absolute;
+  top: 0;
+  right: var(--home-top-card-padding);
+  width: var(--home-arrow-size);
+  height: var(--home-arrow-size);
+  transform: translateY(-50%);
+}
+
+.topCardStaticArrow {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.topCardInteractionOverlay {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border-radius: var(--home-top-card-radius);
+  color: inherit;
+  text-decoration: none;
+}
+
+.topCardInteractionOverlay:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+.compensated {
+  padding-left: var(--home-rounding-compensation);
+}
+
+.title {
+  color: var(--home-text-primary);
+  font-size: var(--home-font-size-lg);
+  line-height: var(--home-line-height-tight);
+  font-weight: var(--font-weight-heavy);
+}
+
+.mobileTitleBreak {
+  display: none;
+}
+
+.subtitle {
+  line-height: var(--line-height-reading);
+}
+
+.subtitleMuted {
+  color: var(--text-muted);
+}
+
+.subtitleStrong {
+  color: var(--text-primary);
+}
+
+.subtitleWorkMeta {
+  color: var(--text-light);
+  font-size: 14px;
+  line-height: 16px;
+  font-weight: var(--font-weight-medium);
+}
+
+@media (min-width: 768px) {
+  .main {
+    display: flex;
+    justify-content: center;
+  }
+
+  .main:has([data-games-experience]) {
+    box-sizing: border-box;
+    min-height: 100svh;
+    padding-bottom: var(--space-0);
+  }
+
+  .pageStack:has(> [data-games-experience]) {
+    min-height: calc(100svh - var(--layout-main-padding-top));
+    flex: 1 0 auto;
+  }
+
+  .inner:has([data-games-experience]) {
+    flex: 1 0 auto;
+  }
+
+  .inner {
+    min-width: var(--layout-inner-min-width);
+    width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .mobileTitleBreak {
+    display: initial;
+  }
+
+  .main {
+    padding-top: var(--layout-mobile-main-padding-top);
+    padding-inline: var(--layout-mobile-surface-padding-x);
+    --media-bleed-offset: var(--layout-mobile-content-inset);
+  }
+
+  .inner {
+    width: 100%;
+  }
+
+  .compensated {
+    padding-inline: var(--layout-mobile-content-inset);
+  }
+
+  .topCard,
+  .topCardStage {
+    width: 100%;
+  }
+
+  .topCardStage:hover .topCardSurface {
+    background-color: var(--home-top-card-bg);
+  }
+}

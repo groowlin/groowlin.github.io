@@ -12,6 +12,7 @@ import {
 } from "react";
 import { PageRevealSequence } from "@/components/motion/PageRevealSequence";
 import { useWorkShortSummaryState } from "@/components/sections/WorkShortSummaryToggle";
+import shortStyles from "@/components/sections/work-short-summary-toggle.module.css";
 import styles from "@/components/sections/work-article-outline.module.css";
 
 interface OutlineHeading {
@@ -19,6 +20,7 @@ interface OutlineHeading {
   title: string;
   preview: string;
   top: number;
+  pageTop: boolean;
 }
 
 const HEADING_SELECTOR = "[data-work-article-root] :is(h1, h2, h3)";
@@ -46,6 +48,12 @@ function slugifyHeading(value: string) {
 }
 
 function extractPreviewText(element: HTMLElement) {
+  if (element.matches("[data-work-short-summary]")) {
+    return Array.from(element.querySelectorAll("p, dd"))
+      .filter((node) => !node.closest("[data-lightbox-gallery]"))
+      .map((node) => node.textContent?.replace(/\s+/g, " ").trim() ?? "")
+      .join(" ").slice(0, 180).trim();
+  }
   if (element.matches(PAGE_TITLE_SELECTOR)) {
     const articleRoot = document.querySelector<HTMLElement>("[data-work-article-root]");
 
@@ -99,11 +107,21 @@ function extractPreviewText(element: HTMLElement) {
 function collectHeadings() {
   const pageTitle = document.querySelector<HTMLElement>(PAGE_TITLE_SELECTOR);
   const contentHeadings = Array.from(document.querySelectorAll<HTMLElement>(HEADING_SELECTOR));
-  const headingElements = pageTitle ? [pageTitle, ...contentHeadings] : contentHeadings;
+  const overview = document.querySelector<HTMLElement>("[data-work-short-summary]");
+  const divider = overview ? document.querySelector<HTMLElement>("[data-work-detailed-divider]") : null;
+  const labels = overview ? Array.from(overview.querySelectorAll(`h2, dt, .${shortStyles.shortLabel}`))
+    .filter((node) => !node.closest("[data-lightbox-gallery]"))
+    .map((node) => node.textContent?.replace(/\s+/g, " ").trim() ?? "")
+    .filter(Boolean) : [];
+  const overviewDescription = labels.length === 2 && labels[0] === "Контекст" && labels[1] === "Мой вклад"
+    ? "Краткий обзор контекста, моего вклада и результата"
+    : labels.length ? `Краткий обзор: ${labels.map((label) => label.toLocaleLowerCase("ru")).join(", ")}` : "Краткий обзор кейса";
+  const fullIntroduction = pageTitle ? extractPreviewText(pageTitle) : "";
+  const headingElements = [...(pageTitle ? [pageTitle] : []), ...(divider ? [divider] : []), ...contentHeadings];
   const slugCounts = new Map<string, number>();
 
   return headingElements.reduce<OutlineHeading[]>((accumulator, element) => {
-    const title = element.textContent?.replace(/\s+/g, " ").trim() ?? "";
+    const title = element === divider ? "Подробный кейс" : element.textContent?.replace(/\s+/g, " ").trim() ?? "";
 
     if (!title) {
       return accumulator;
@@ -112,7 +130,7 @@ function collectHeadings() {
     const baseSlug = slugifyHeading(title) || "section";
     const duplicateCount = slugCounts.get(baseSlug) ?? 0;
     const nextCount = duplicateCount + 1;
-    const id = duplicateCount === 0 ? baseSlug : `${baseSlug}-${nextCount}`;
+    const id = element.id || (duplicateCount === 0 ? baseSlug : `${baseSlug}-${nextCount}`);
 
     slugCounts.set(baseSlug, nextCount);
     element.id = id;
@@ -120,8 +138,9 @@ function collectHeadings() {
     accumulator.push({
       id,
       title,
-      preview: extractPreviewText(element),
-      top: 0
+      preview: element === pageTitle && overview ? overviewDescription : element === divider ? fullIntroduction : extractPreviewText(element),
+      top: 0,
+      pageTop: element === pageTitle
     });
 
     return accumulator;
@@ -186,7 +205,9 @@ export function WorkArticleOutline() {
   const [activeIds, setActiveIds] = useState<string[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [previewTop, setPreviewTop] = useState<number | null>(null);
+  const [outlineLeft, setOutlineLeft] = useState(0);
   const headingsRef = useRef<OutlineHeading[]>([]);
+  const navRef = useRef<HTMLElement | null>(null);
   const railRef = useRef<HTMLDivElement | null>(null);
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const rafRef = useRef<number | null>(null);
@@ -224,6 +245,17 @@ export function WorkArticleOutline() {
 
   useEffect(() => {
     function updateHeadings() {
+      const main = document.querySelector<HTMLElement>("main[data-page-main]");
+      // The title's layout parent stays still during the heading reveal.
+      const headingText = main?.querySelector<HTMLElement>(PAGE_TITLE_SELECTOR)?.parentElement;
+      const stage = main?.querySelector<HTMLElement>("[data-top-card-stage]");
+
+      if (headingText && stage) {
+        const horizontalGap = Number.parseFloat(getComputedStyle(stage).getPropertyValue("--home-section-gap"));
+        const buttonCenter = headingText.getBoundingClientRect().left - horizontalGap - stage.offsetWidth / 2;
+        setOutlineLeft(buttonCenter - OUTLINE_HIT_LEFT - DEFAULT_LINE_WIDTH / 2);
+      }
+
       const nextHeadings = withHeadingPositions(collectHeadings());
       headingsRef.current = nextHeadings;
       setHeadings(nextHeadings);
@@ -283,7 +315,7 @@ export function WorkArticleOutline() {
   }
 
   function scrollToHeading(id: string) {
-    if (headingsRef.current[0]?.id === id) {
+    if (headingsRef.current.find((heading) => heading.id === id)?.pageTop) {
       window.scrollTo({
         top: 0,
         behavior: "smooth"
@@ -318,14 +350,15 @@ export function WorkArticleOutline() {
     }
 
     const trigger = triggerRefs.current[id];
+    const nav = navRef.current;
 
-    if (!trigger) {
+    if (!trigger || !nav) {
       setPreviewTop(null);
       return;
     }
 
     const rect = trigger.getBoundingClientRect();
-    setPreviewTop(rect.top + rect.height / 2);
+    setPreviewTop(rect.top + rect.height / 2 - nav.getBoundingClientRect().top);
   }
 
   function getHeadingIdFromPointer(pointerY: number) {
@@ -372,7 +405,13 @@ export function WorkArticleOutline() {
 
   return (
     <PageRevealSequence key={revealKey}>
-      <nav className={styles.nav} aria-label="Содержание кейса" data-page-reveal="">
+      <nav
+        ref={navRef}
+        className={styles.nav}
+        style={{ "--outline-left": `${outlineLeft}px` } as CSSProperties}
+        aria-label="Содержание кейса"
+
+      >
       <div
         ref={railRef}
         className={styles.rail}
@@ -390,7 +429,7 @@ export function WorkArticleOutline() {
             const color = isHovered || isActive ? "var(--text-primary)" : "var(--color-gray-500)";
 
             return (
-              <li key={heading.id} className={styles.item}>
+              <li key={heading.id} className={styles.item} style={{ "--outline-reveal-delay": `${640 + index * 80}ms` } as CSSProperties}>
                 <button
                   ref={(node) => {
                     triggerRefs.current[heading.id] = node;

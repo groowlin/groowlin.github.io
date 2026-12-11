@@ -22,11 +22,13 @@ import {
   DEFAULT_LIGHTBOX_CONTEXT_MOTION,
   type LightboxContextMotionSettings
 } from "@/components/media/lightbox-motion-settings";
-import { getLightboxContext, type LightboxContext } from "@/components/media/lightbox-context";
+import { getLightboxContext, navigateToLightboxContext, type LightboxContext } from "@/components/media/lightbox-context";
 import { useGalleryLightboxScope } from "@/components/media/GalleryLightboxScope";
 import { ScrollArrowHead } from "@/components/navigation/ScrollArrowHead";
 import { ProgressiveBlur, type ProgressiveBlurLayer } from "@/components/design-system/ProgressiveBlur";
 import { TopCardArrow } from "@/components/navigation/TopCard";
+import { useWorkShortSummaryState } from "@/components/sections/WorkShortSummaryToggle";
+import homeStyles from "@/components/home/home-showcase.module.css";
 import { getCurrentPath, trackMetricaGoal } from "@/lib/analytics/yandex-metrica";
 import type { MediaPlaceholder } from "@/lib/content/types";
 import styles from "@/components/media/gallery-lightbox.module.css";
@@ -52,6 +54,7 @@ interface LightboxGeometry {
 
 interface ClosingVisualState {
   item: GalleryMediaItem;
+  keepScrollLocked: boolean;
   sourceIndex: number;
   targetRect: Rect;
   visualRect: Rect;
@@ -72,6 +75,23 @@ interface ScopedItemEntry {
   item: GalleryMediaItem;
   localIndex: number;
   registrationId: string;
+  group: string;
+}
+const CONTEXT_ONBOARDING_KEY = "portfolio-lightbox-context-onboarding-v2";
+let contextOnboardingSeen = false;
+
+function hasSeenContextOnboarding() {
+  if (contextOnboardingSeen) return true;
+  try {
+    return Boolean(sessionStorage.getItem(CONTEXT_ONBOARDING_KEY));
+  } catch { return false; }
+}
+
+function markContextOnboardingSeen() {
+  contextOnboardingSeen = true;
+  try {
+    sessionStorage.setItem(CONTEXT_ONBOARDING_KEY, "1");
+  } catch { /* Keep the in-memory guard when storage is unavailable. */ }
 }
 const VIDEO_FRAME_TOLERANCE_SECONDS = 1 / 60;
 const THUMBNAIL_TRANSITION_DURATION_MS = 200;
@@ -279,8 +299,10 @@ function isRectVisible(rect: Rect) {
   return rect.width > 0 && rect.height > 0 && rect.x + rect.width > 0 && rect.y + rect.height > 0 && rect.x < window.innerWidth && rect.y < window.innerHeight;
 }
 
-export function GalleryLightboxRuntime({ items, variant, registrationId, triggerRefs, triggerMediaRefs, request, latestRequestRevision, onVisualStateChange }: GalleryRuntimeProps) {
+export function GalleryLightboxRuntime({ items, variant, registrationId, triggerRefs, triggerMediaRefs, request, latestRequestRevision, onVisualStateChange, onSessionChange, getContext, onContextNavigate, fadeOverviewReturn = false }: GalleryRuntimeProps) {
   const galleryScope = useGalleryLightboxScope();
+  const caseSlug = useWorkShortSummaryState()?.caseSlug;
+  const [partChipControlsHeight, setPartChipControlsHeight] = useState(0);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(() => window.matchMedia("(max-width: 767px)").matches);
   const [canTrackPointer, setCanTrackPointer] = useState(false);
@@ -308,6 +330,20 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   const contextTitleOffsetX = useMotionValue(0);
   const contextTitleOffsetY = useMotionValue(0);
   const contextTitleProgress = useMotionValue(0);
+  const contextOnboardingScale = useMotionValue(1);
+  const onboardingPendingRef = useRef(false);
+  const onboardingIndexRef = useRef<number | null>(null);
+  const onboardingTimerRef = useRef<number | null>(null);
+  const onboardingPlaybackRef = useRef<ReturnType<typeof animate> | null>(null);
+  const stopContextOnboarding = useCallback(() => {
+    if (onboardingTimerRef.current !== null) {
+      window.clearTimeout(onboardingTimerRef.current);
+      onboardingTimerRef.current = null;
+    }
+    onboardingPlaybackRef.current?.stop();
+    onboardingPlaybackRef.current = null;
+    contextOnboardingScale.set(1);
+  }, [contextOnboardingScale]);
   const contextTitleX = useTransform(
     [contextTitleProgress, contextTitleOffsetX, contextTitleOffsetY],
     ([progress, x, y]) => getContextTitleArcPoint(Number(progress), Number(x), Number(y)).x
@@ -402,15 +438,36 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   // const mediaTiltY = useSpring(0, { stiffness: 220, damping: 24, mass: 0.8 });
 
   const scopedItems = useMemo<ScopedItemEntry[]>(() => {
-    const registrations = galleryScope?.registrations ?? [{ id: registrationId, items }];
+    const registrations = galleryScope?.registrations ?? [{ id: registrationId, items, group: "default" }];
 
     return registrations.flatMap((registration) => registration.items.flatMap((item, localIndex) =>
-      item.openable === false ? [] : [{ item, localIndex, registrationId: registration.id }]
+      item.openable === false ? [] : [{ item, localIndex, registrationId: registration.id, group: registration.group }]
     ));
   }, [galleryScope?.registrations, items, registrationId]);
 
   const activeEntry = activeIndex === null ? null : scopedItems[activeIndex] ?? null;
   const galleryItems = useMemo(() => scopedItems.map((entry) => entry.item), [scopedItems]);
+  const thumbnailEntries = useMemo(() => scopedItems.flatMap((entry, index) =>
+    entry.group === activeEntry?.group ? [{ item: entry.item, index }] : []
+  ), [activeEntry?.group, scopedItems]);
+  const partLabel = caseSlug ? activeEntry?.group === "short" ? "Быстрый обзор" : "Подробный кейс" : null;
+
+  useLayoutEffect(() => {
+    if (!partLabel || activeIndex === null) return;
+    const contextCard = dialogRef.current?.querySelector<HTMLElement>("[data-lightbox-context-card]");
+    const rail = thumbnailEntries.length > 1 ? thumbnailTrackRef.current : null;
+    const measure = () => {
+      const tops = [contextCard, rail].flatMap((element) => element ? [element.getBoundingClientRect().top] : []);
+      const occupiedHeight = tops.length ? Math.max(0, window.innerHeight - Math.min(...tops)) : 0;
+      setPartChipControlsHeight((current) => Math.abs(current - occupiedHeight) < 0.5 ? current : occupiedHeight);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (contextCard) observer.observe(contextCard);
+    if (rail) observer.observe(rail);
+    window.addEventListener("resize", measure);
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, [activeIndex, caseContext, contextCompactWidth, contextExpanded, controlsReady, partLabel, thumbnailEntries.length]);
 
   const getRegistration = useCallback((id: string) => {
     if (!galleryScope) {
@@ -436,8 +493,10 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
     const entry = scopedItems[index];
     const trigger = entry ? getRegistration(entry.registrationId)?.triggerRefs.current.get(entry.localIndex) : null;
     if (!isMobileViewport) setContextExpanded(contextPointerInsideRef.current || contextFocusInsideRef.current);
-    setCaseContext(trigger ? getLightboxContext(trigger, { caption: entry.item.caption }) : null);
-  }, [getRegistration, holdContextInstant, isMobileViewport, scopedItems]);
+    setCaseContext(entry?.group === "short" ? null : getContext && entry
+      ? getContext(entry.localIndex)
+      : trigger && entry ? getLightboxContext(trigger, { caption: entry.item.caption }) : null);
+  }, [getContext, getRegistration, holdContextInstant, isMobileViewport, scopedItems]);
   const measureContextCompactWidth = useCallback(() => {
     const sizer = contextCompactSizerRef.current;
     const rect = sizer?.getBoundingClientRect();
@@ -544,6 +603,55 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   const hasActiveMedia = activeIndex !== null;
   const openingGeometryComplete = Boolean(prefersReducedMotion) || phase === "open";
   const isLightboxMounted = activeIndex !== null || closingVisual !== null;
+  const isScrollLocked = closingVisual ? closingVisual.keepScrollLocked : hasActiveMedia;
+  const onboardingPreviewReady = controlsReady && Boolean(caseContext)
+    && (!caseContext?.action || contextCompactWidth !== null);
+  useEffect(() => {
+    // A Strict Effects replay can still see the pre-opening render. Wait for
+    // the real open state instead of spending this session's pending pulse.
+    if (!isLightboxMounted || activeIndex === null) return;
+    if (prefersReducedMotion || contextExpanded || activeIndex !== onboardingIndexRef.current) {
+      onboardingPendingRef.current = false;
+      stopContextOnboarding();
+      return;
+    }
+    if (!onboardingPendingRef.current) return;
+    if (!onboardingPreviewReady || (!isMobileViewport && !controlsVisible)) return;
+    onboardingTimerRef.current = window.setTimeout(() => {
+      onboardingTimerRef.current = null;
+      if (!onboardingPendingRef.current) return;
+      if (hasSeenContextOnboarding()) {
+        onboardingPendingRef.current = false;
+        return;
+      }
+      onboardingPendingRef.current = false;
+      // The existing controls fade takes 400ms; the requested 240ms delay
+      // starts after that fade so the compact preview is fully visible.
+      markContextOnboardingSeen();
+      onboardingPlaybackRef.current = animate(contextOnboardingScale, [1, 1.025, 1], {
+        duration: 0.4,
+        ease: [0.22, 1, 0.36, 1],
+        times: [0, 0.5, 1]
+      });
+    }, 400 + 240);
+    return () => {
+      if (onboardingTimerRef.current !== null) {
+        window.clearTimeout(onboardingTimerRef.current);
+        onboardingTimerRef.current = null;
+      }
+    };
+  }, [activeIndex, contextExpanded, contextOnboardingScale, controlsVisible, isLightboxMounted, isMobileViewport, onboardingPreviewReady, prefersReducedMotion, stopContextOnboarding]);
+  useEffect(() => () => stopContextOnboarding(), [stopContextOnboarding]);
+  const hadOverviewSession = useRef(false);
+  useEffect(() => {
+    if (isLightboxMounted) {
+      hadOverviewSession.current = true;
+      onSessionChange?.(true);
+    } else if (hadOverviewSession.current) {
+      hadOverviewSession.current = false;
+      onSessionChange?.(false);
+    }
+  }, [isLightboxMounted, onSessionChange]);
   const isVideoClosing = Boolean(
     closingVisual && activeItem?.kind === "video" && closingVisual.sourceIndex === activeIndex
   );
@@ -665,6 +773,8 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   }, []);
 
   const completeClose = useCallback(() => {
+    onboardingPendingRef.current = false;
+    stopContextOnboarding();
     clearCloseSuppression();
     setContextInformerGate("close");
     resetControlsReveal();
@@ -687,7 +797,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
     updateMobileZoom(1);
     setMobileZoomOrigin({ x: 50, y: 50 });
     pinchGestureRef.current = null;
-  }, [clearCloseSuppression, resetControlsReveal, updateMobileZoom]);
+  }, [clearCloseSuppression, resetControlsReveal, stopContextOnboarding, updateMobileZoom]);
 
   useLayoutEffect(() => {
     const sourceVideo = openingVideoSourceRef.current;
@@ -744,6 +854,8 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   }, [getRegistration, scopedItems]);
 
   const close = useCallback(() => {
+    onboardingPendingRef.current = false;
+    stopContextOnboarding();
     clearCloseSuppression();
     resetControlsReveal();
     if (prefersReducedMotion) {
@@ -792,6 +904,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
 
       setClosingVisual({
         item: displayedItem,
+        keepScrollLocked: pendingContextDestinationRef.current !== null,
         sourceIndex: activeIndex,
         targetRect: canReturnToSource && sourceRect ? sourceRect : fallbackRect,
         visualRect: fallbackRect,
@@ -827,7 +940,8 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
     openingModalItem,
     phase,
     prefersReducedMotion,
-    resetControlsReveal
+    resetControlsReveal,
+    stopContextOnboarding
   ]);
 
   const showControlsTemporarily = useCallback(() => {
@@ -916,11 +1030,27 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
       return;
     }
 
+    if (nextIndex === scopedItems.findIndex((entry) => entry.group === "full")) {
+      showControlsTemporarily();
+    }
+
     const nextItem = galleryItems[nextIndex];
+    const changesGroup = scopedItems[nextIndex]?.group !== scopedItems[displayedIndex]?.group;
+    if (changesGroup) {
+      if (thumbnailScrollFrameRef.current !== null) {
+        window.cancelAnimationFrame(thumbnailScrollFrameRef.current);
+        thumbnailScrollFrameRef.current = null;
+      }
+      if (thumbnailScrollEndTimerRef.current !== null) {
+        window.clearTimeout(thumbnailScrollEndTimerRef.current);
+        thumbnailScrollEndTimerRef.current = null;
+      }
+      thumbnailTouchActiveRef.current = false;
+    }
     // Selection is synchronous. The actual image layers handle readiness;
     // a cold target stays empty without holding the previous image on screen.
 
-    const shouldCenterThumbnail = options?.centerThumbnail !== false;
+    const shouldCenterThumbnail = changesGroup || options?.centerThumbnail !== false;
     if (shouldCenterThumbnail && !prefersReducedMotion) {
       setIsThumbnailCentering(true);
     } else {
@@ -947,7 +1077,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
     openingVideoSourceRef.current = null;
     updateCaseContext(nextIndex);
     setActiveIndex(nextIndex);
-  }, [galleryItems, getCurrentSourceRadius, phase, prefersReducedMotion, updateCaseContext, updateMobileZoom]);
+  }, [galleryItems, getCurrentSourceRadius, phase, prefersReducedMotion, scopedItems, showControlsTemporarily, updateCaseContext, updateMobileZoom]);
 
   const navigateBy = useCallback((delta: -1 | 1) => {
     const currentIndex = navigationTargetIndexRef.current ?? activeIndexRef.current;
@@ -1015,7 +1145,8 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   }, []);
 
   useLayoutEffect(() => {
-    if (activeIndex === null || galleryItems.length <= 1) {
+    if (activeIndex === null || thumbnailEntries.length <= 1) {
+      setIsThumbnailCentering(false);
       return undefined;
     }
 
@@ -1084,7 +1215,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
         thumbnailCenterAnimationFrameRef.current = null;
       }
     };
-  }, [activeIndex, centerThumbnail, galleryItems, prefersReducedMotion]);
+  }, [activeIndex, centerThumbnail, thumbnailEntries, prefersReducedMotion]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -1114,7 +1245,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
   }, []);
 
   useEffect(() => {
-    if (!isLightboxMounted) {
+    if (!isScrollLocked) {
       return undefined;
     }
 
@@ -1142,7 +1273,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
       body.style.overflow = previousBodyOverflow;
       body.style.paddingRight = previousBodyPaddingRight;
     };
-  }, [isLightboxMounted]);
+  }, [isScrollLocked]);
 
   useEffect(() => {
     if (!isLightboxMounted) {
@@ -1174,6 +1305,9 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
     return () => {
       window.cancelAnimationFrame(frame);
       if (pendingContextDestinationRef.current) return;
+      // Capture the final scroll before restoring focus, including movement
+      // after the last closing-animation frame.
+      scrollPositionRef.current = { x: window.scrollX, y: window.scrollY };
       if (shouldRestoreFocusRef.current) {
         focusWithoutScroll(restoreFocusRef.current);
       }
@@ -1187,26 +1321,11 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
     const destination = pendingContextDestinationRef.current;
     pendingContextDestinationRef.current = null;
     const frame = window.requestAnimationFrame(() => {
-      if (destination.kind === "page-top") {
-        window.scrollTo({
-          top: 0,
-          behavior: prefersReducedMotion ? "instant" : "smooth"
-        });
-        return;
-      }
-      const { target } = destination;
-      if (!target.isConnected) return;
-      const hadTabIndex = target.hasAttribute("tabindex");
-      if (!hadTabIndex) target.tabIndex = -1;
-      focusWithoutScroll(target);
-      if (!hadTabIndex) target.removeAttribute("tabindex");
-      window.scrollTo({
-        top: Math.max(0, window.scrollY + target.getBoundingClientRect().top - window.innerHeight * 0.25),
-        behavior: prefersReducedMotion ? "instant" : "smooth"
-      });
+      if (onContextNavigate) onContextNavigate(destination);
+      else navigateToLightboxContext(destination, Boolean(prefersReducedMotion));
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [isLightboxMounted, prefersReducedMotion]);
+  }, [isLightboxMounted, onContextNavigate, prefersReducedMotion]);
 
   useEffect(() => {
     if (!hasActiveMedia) return;
@@ -1273,19 +1392,20 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
 
     const syncTargetRect = () => {
       const nextRect = getCurrentSourceRect(closingSourceIndex);
+      const nextScrollX = window.scrollX;
+      const nextScrollY = window.scrollY;
+      scrollPositionRef.current = { x: nextScrollX, y: nextScrollY };
       setClosingVisual((currentVisual) => {
         if (!currentVisual || currentVisual.sourceIndex !== closingSourceIndex) {
           return currentVisual;
         }
 
-        const nextScrollX = window.scrollX;
-        const nextScrollY = window.scrollY;
         const scrollDelta =
           Math.abs(nextScrollX - currentVisual.lastScrollX) + Math.abs(nextScrollY - currentVisual.lastScrollY);
         const accumulatedScroll = currentVisual.accumulatedScroll + scrollDelta;
         const elapsedTime = performance.now() - currentVisual.startedAt;
         const interrupted = currentVisual.interrupted || accumulatedScroll >= 40;
-        const shouldForceDissolve = currentVisual.forceDissolve || elapsedTime >= 4000;
+        const shouldForceDissolve = currentVisual.forceDissolve || elapsedTime >= 1000;
         const currentRect = currentVisual.targetRect;
         const hasRectChanged = Boolean(
           nextRect &&
@@ -1368,6 +1488,8 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
     const item = items[absoluteIndex];
     if (globalIndex < 0 || !trigger?.isConnected || !item) return;
     handledRequestRef.current = request.revision;
+    onboardingPendingRef.current = !hasSeenContextOnboarding();
+    onboardingIndexRef.current = globalIndex;
     shouldRestoreFocusRef.current = request.restoreFocus;
     // Replay a queued user event once after the lazy runtime mounts; keep its opening state atomic.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1582,7 +1704,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
               <div
                 ref={dialogRef}
                 className={styles.dialog}
-                data-has-context={caseContext && galleryItems.length > 1 ? "true" : undefined}
+                data-has-context={caseContext && thumbnailEntries.length > 1 ? "true" : undefined}
                 role="dialog"
                 aria-modal="true"
                 aria-label={getMediaOpenLabel(activeModalItem, activeIndex ?? 0)}
@@ -1814,14 +1936,15 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                         </button>
                       </>
                     ) : null}
-                    <div className={styles.thumbnailBackdrop} aria-hidden="true" />
+                    {thumbnailEntries.length > 1 ? <div className={styles.thumbnailBackdrop} aria-hidden="true" /> : null}
                     <div
                       ref={thumbnailTrackRef}
                       className={styles.thumbnailTrack}
                       style={{
-                        ["--thumbnail-first-slot-ratio" as string]: activeIndex === 0 ? getMediaRatio(galleryItems[0]) : 1,
-                        ["--thumbnail-last-slot-ratio" as string]: activeIndex === galleryItems.length - 1
-                          ? getMediaRatio(galleryItems[galleryItems.length - 1])
+                        display: thumbnailEntries.length > 1 ? undefined : "none",
+                        ["--thumbnail-first-slot-ratio" as string]: activeIndex === thumbnailEntries[0]?.index ? getMediaRatio(thumbnailEntries[0].item) : 1,
+                        ["--thumbnail-last-slot-ratio" as string]: activeIndex === thumbnailEntries.at(-1)?.index
+                          ? getMediaRatio(thumbnailEntries.at(-1)!.item)
                           : 1,
                         ["--thumbnail-transition-duration" as string]: `${THUMBNAIL_TRANSITION_DURATION_MS}ms`
                       } as CSSProperties}
@@ -1881,12 +2004,12 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                         onPointerLeave={() => updateCloseSuppression("rail", false)}
                         onClick={(event) => event.stopPropagation()}
                       >
-                        {galleryItems.map((item, index) => {
+                        {thumbnailEntries.map(({ item, index }) => {
                           const isActive = index === activeIndex;
                           const ratio = getMediaRatio(item);
                           return (
                             <button
-                              key={`${item.src ?? item.placeholderToken ?? "media"}-${index}`}
+                              key={`media-${item.src ?? item.placeholderToken ?? "media"}-${index}`}
                               type="button"
                               role="listitem"
                               className={styles.thumbnail}
@@ -1925,10 +2048,23 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                   </motion.div>
                 ) : null}
 
+                {partLabel ? (
+                  <motion.div
+                    className={styles.partChipPositioner}
+                    style={{ "--part-controls-height": `${partChipControlsHeight}px` } as CSSProperties}
+                    initial={false}
+                    animate={{ opacity: controlsReady && (isMobileViewport || controlsVisible) ? 1 : 0 }}
+                    transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: "easeOut" }}
+                    aria-hidden={!controlsReady || (!isMobileViewport && !controlsVisible) || undefined}
+                  >
+                    <span className={homeStyles.previewMetric}>{partLabel}</span>
+                  </motion.div>
+                ) : null}
+
                 {caseContext?.action ? (
                   <motion.div
                     className={styles.contextCardPositioner}
-                    data-has-rail={galleryItems.length > 1 ? "true" : undefined}
+                    data-has-rail={thumbnailEntries.length > 1 ? "true" : undefined}
                     data-hidden={!controlsReady || (!isMobileViewport && !controlsVisible) ? "true" : undefined}
                     style={{
                       "--context-compact-radius": contextCompactRadius === null ? undefined : `${contextCompactRadius}px`,
@@ -1970,6 +2106,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                       data-lightbox-context-card="true"
                       data-expanded={contextExpanded ? "true" : undefined}
                       data-instant={contextNavigationInstant ? "true" : undefined}
+                      style={{ scale: contextOnboardingScale, transformOrigin: "center bottom" }}
                       initial={false}
                       animate={contextCompactWidth === null ? undefined : {
                         width: contextExpanded ? 560 : contextCompactWidth,
@@ -2107,7 +2244,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                 ) : caseContext ? (
                   <motion.div
                     className={styles.contextCardPositioner}
-                    data-has-rail={galleryItems.length > 1 ? "true" : undefined}
+                    data-has-rail={thumbnailEntries.length > 1 ? "true" : undefined}
                     data-hidden={!controlsReady || (!isMobileViewport && !controlsVisible) ? "true" : undefined}
                     initial={false}
                     animate={{ opacity: controlsReady && (isMobileViewport || controlsVisible) ? 1 : 0 }}
@@ -2126,9 +2263,9 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                     }}
                     onClick={(event) => event.stopPropagation()}
                   >
-                    <aside className={[styles.contextCard, styles.contextCardStatic].join(" ")} aria-label="Подпись к медиа">
+                    <motion.aside data-lightbox-context-card="true" className={[styles.contextCard, styles.contextCardStatic].join(" ")} style={{ scale: contextOnboardingScale, transformOrigin: "center bottom" }} aria-label="Подпись к медиа">
                       <div className={styles.contextTitle}>{caseContext.title}</div>
-                    </aside>
+                    </motion.aside>
                   </motion.div>
                 ) : null}
 
@@ -2330,7 +2467,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                     )}
                   </motion.div>
                 </div>
-                {galleryItems.length > 1 ? (
+                {thumbnailEntries.length > 1 ? (
                   <motion.div
                     className={styles.lightboxProgressiveBlur}
                     initial={false}
@@ -2417,7 +2554,7 @@ export function GalleryLightboxRuntime({ items, variant, registrationId, trigger
                       width: closingVisual.targetRect.width,
                       height: closingVisual.targetRect.height,
                       borderRadius: isMobileViewport ? closingVisual.sourceRadius : closingAnimatedRadius,
-                      opacity: closingVisual.forceDissolve ? 0 : 1,
+                      opacity: closingVisual.forceDissolve || fadeOverviewReturn ? 0 : 1,
                       filter: closingVisual.forceDissolve ? "blur(18px)" : "blur(0px)"
                     }}
                     transition={{

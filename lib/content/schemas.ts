@@ -92,6 +92,12 @@ export const workFrontmatterSchema = z.object({
   subtitle: z.string().min(1),
   status: z.enum(["published", "hidden"]),
   preview: homePreviewSchema,
+  homeDisplay: z.object({
+    title: z.string().trim().min(1),
+    product: z.string().trim().min(1),
+    primaryMetric: z.string().trim().min(1)
+  }).optional(),
+  previewTitle: z.string().trim().min(1).optional(),
   previewCaption: z.string().trim().min(1).optional(),
   shortSummary: z
     .object({

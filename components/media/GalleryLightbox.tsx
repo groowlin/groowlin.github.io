@@ -3,16 +3,21 @@
 import { type ComponentType, type CSSProperties, type HTMLAttributes, type MutableRefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MdxMediaBlock } from "@/components/motion/MdxMotionComponents";
 import { MediaPlaceholderView } from "./MediaPlaceholder";
-import { useGalleryLightboxScope } from "./GalleryLightboxScope";
+import { useGalleryLightboxGroup, useGalleryLightboxScope } from "./GalleryLightboxScope";
+import type { LightboxContext } from "./lightbox-context";
 import { preloadImageSource } from "./lightbox-image-preload";
 import type { MediaPlaceholder } from "@/lib/content/types";
 import styles from "./gallery-lightbox.module.css";
 
 interface GalleryMediaItem extends MediaPlaceholder { openable?: boolean; }
-interface GalleryLightboxProps extends HTMLAttributes<HTMLDivElement> { items: GalleryMediaItem[]; variant?: "default" | "work"; }
+interface ContextNavigationProps {
+  getContext?: (index: number) => LightboxContext | null;
+  onContextNavigate?: (destination: LightboxContext["destination"]) => void;
+}
+interface GalleryLightboxProps extends HTMLAttributes<HTMLDivElement>, ContextNavigationProps { items: GalleryMediaItem[]; variant?: "default" | "work"; galleryOrigin?: "mdx-gallery"; overview?: boolean; onSessionChange?: (open: boolean) => void; }
 interface OpenRequest { items: GalleryMediaItem[]; revision: number; localIndex: number; restoreFocus: boolean; clientX: number; clientY: number; }
 interface InlineVisualState { activeIndex: number | null; closingSourceIndex: number | null; forceDissolve: boolean; isVideoClosing: boolean; }
-export interface GalleryRuntimeProps {
+export interface GalleryRuntimeProps extends ContextNavigationProps {
   items: GalleryMediaItem[];
   variant: "default" | "work";
   registrationId: string;
@@ -21,6 +26,8 @@ export interface GalleryRuntimeProps {
   request: OpenRequest;
   latestRequestRevision: { current: number };
   onVisualStateChange: (state: InlineVisualState) => void;
+  onSessionChange?: (open: boolean) => void;
+  fadeOverviewReturn?: boolean;
 }
 const latestRequestRevision = { current: 0 };
 let runtimePromise: Promise<ComponentType<GalleryRuntimeProps>> | null = null;
@@ -55,7 +62,8 @@ function getMediaOpenLabel(item: MediaPlaceholder, index: number) {
   return `Open ${mediaType} ${index + 1} fullscreen`;
 }
 
-export function GalleryLightbox({ items, variant = "default", className, style, ...props }: GalleryLightboxProps) {
+export function GalleryLightbox({ items, variant = "default", galleryOrigin: _galleryOrigin, overview = false, onSessionChange, getContext, onContextNavigate, className, style, ...props }: GalleryLightboxProps) {
+  const group = useGalleryLightboxGroup();
   const registrationId = useId();
   const galleryScope = useGalleryLightboxScope();
   const triggerRefs = useRef(new Map<number, HTMLButtonElement | null>());
@@ -63,7 +71,8 @@ export function GalleryLightbox({ items, variant = "default", className, style, 
   const mountedRef = useRef(false);
   const [Runtime, setRuntime] = useState<ComponentType<GalleryRuntimeProps> | null>(null);
   const [request, setRequest] = useState<OpenRequest | null>(null);
-  const [visualState, setVisualState] = useState<InlineVisualState>({ activeIndex: null, closingSourceIndex: null, forceDissolve: false, isVideoClosing: false });
+  const [localVisualState, setVisualState] = useState<InlineVisualState>({ activeIndex: null, closingSourceIndex: null, forceDissolve: false, isVideoClosing: false });
+  const visualState = galleryScope?.visualState ?? localVisualState;
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
   const rows = useMemo(() => {
     const rowSizes = getGalleryRowSizes(items.length);
@@ -90,10 +99,11 @@ export function GalleryLightbox({ items, variant = "default", className, style, 
     return registerWithScope({
       id: registrationId,
       items,
+      group,
       triggerRefs,
       mediaRefs: triggerMediaRefs
     });
-  }, [items, registerWithScope, registrationId]);
+  }, [group, items, registerWithScope, registrationId]);
 
   const scopedItems = useMemo(() => {
     const registrations = galleryScope?.registrations ?? [{ id: registrationId, items }];
@@ -107,12 +117,44 @@ export function GalleryLightbox({ items, variant = "default", className, style, 
     entry.registrationId === registrationId && entry.localIndex === localIndex
   );
 
+  if (overview) return (
+    <>
+      <div className={styles.overviewGrid} data-lightbox-gallery="">
+        {items.map((item, index) => (
+          <button key={`${item.src}-${index}`} type="button" className={styles.overviewTrigger}
+            ref={(node) => { triggerRefs.current.set(index, node); }}
+            onClick={(event) => {
+              onSessionChange?.(true);
+              setRequest({ items, revision: ++latestRequestRevision.current, localIndex: index, restoreFocus: true, clientX: event.clientX, clientY: event.clientY });
+              void loadRuntime().then((Component) => {
+                if (mountedRef.current) setRuntime(() => Component);
+              }).catch(() => onSessionChange?.(false));
+            }}
+            onPointerEnter={() => { void loadRuntime().catch(() => undefined); }}
+            aria-haspopup="dialog" aria-label={`${item.kind === "video" ? "Открыть видео" : "Открыть изображение"} ${index + 1}`}>
+            <div className={styles.overviewAsset} ref={(node) => { triggerMediaRefs.current.set(index, node); }}>
+              {item.kind === "video" ? (
+                <><video src={item.videoSources?.[0]?.src ?? item.src} muted playsInline preload="metadata" aria-hidden="true" />
+                  <span className={styles.overviewVideoLabel}>Видео</span></>
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={item.src} alt="" loading="lazy" decoding="async" width={200} height={200} />
+              )}
+            </div>
+          </button>
+        ))}
+      </div>
+      {Runtime && request ? <Runtime getContext={getContext} onContextNavigate={onContextNavigate} fadeOverviewReturn items={items} variant={variant} registrationId={registrationId} triggerRefs={triggerRefs} triggerMediaRefs={triggerMediaRefs} request={request} latestRequestRevision={latestRequestRevision} onVisualStateChange={galleryScope?.setVisualState ?? setVisualState} onSessionChange={onSessionChange} /> : null}
+    </>
+  );
+
   if (items.length === 0) return null;
   return (
     <>
       <div
         {...props}
         data-lightbox-gallery=""
+        data-lightbox-origin={_galleryOrigin}
         className={[styles.gallery, className].filter(Boolean).join(" ")}
         style={
           {
@@ -135,13 +177,17 @@ export function GalleryLightbox({ items, variant = "default", className, style, 
               return (
                 <MdxMediaBlock key={`gallery-item-${rowIndex}-${itemIndex}`} className={styles.item}>
                   {item.openable === false ? (
-                    <MediaPlaceholderView media={item} variant={variant} />
+                    <MediaPlaceholderView media={item} variant={variant} mediaRef={(node) => {
+                      if (node) node.dataset.lightboxItemIndex = String(absoluteIndex);
+                    }} />
                   ) : (
                     <button
                       ref={(node) => {
                         triggerRefs.current.set(absoluteIndex, node);
                       }}
                       type="button"
+                      data-lightbox-kind={item.kind}
+                      data-lightbox-item-index={absoluteIndex}
                       className={[
                         styles.trigger,
                         isActiveTrigger && !visualState.isVideoClosing && styles.triggerHidden
@@ -182,7 +228,7 @@ export function GalleryLightbox({ items, variant = "default", className, style, 
           </div>
         ))}
       </div>
-      {Runtime && request ? <Runtime items={items} variant={variant} registrationId={registrationId} triggerRefs={triggerRefs} triggerMediaRefs={triggerMediaRefs} request={request} latestRequestRevision={latestRequestRevision} onVisualStateChange={setVisualState} /> : null}
+      {Runtime && request ? <Runtime items={items} variant={variant} registrationId={registrationId} triggerRefs={triggerRefs} triggerMediaRefs={triggerMediaRefs} request={request} latestRequestRevision={latestRequestRevision} onVisualStateChange={galleryScope?.setVisualState ?? setVisualState} /> : null}
     </>
   );
 }

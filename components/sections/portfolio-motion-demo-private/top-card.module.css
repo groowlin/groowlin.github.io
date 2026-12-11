@@ -1,0 +1,242 @@
+/* Frozen PortfolioMotionDemo snapshot from 2473cc21c57f7e624ae03e46673d234aa5da33b8. Never synchronize with production UI; update only by an explicit demo-specific request.
+ * Source: components/navigation/top-card.module.css.
+ * Unused production-stage global hover selectors are omitted; demo uses iconMotionActive.
+ * Rem units are frozen to their original 16px root equivalents.
+ */
+.card {
+  position: relative;
+  display: block;
+  width: var(--home-top-card-width);
+  padding: var(--home-top-card-padding);
+  border-radius: var(--home-top-card-radius);
+  overflow: hidden;
+  isolation: isolate;
+  background-color: var(--home-top-card-bg);
+  color: var(--home-top-card-text-primary);
+  text-decoration: none;
+  transition: background-color 320ms ease-in-out;
+}
+
+/* Shimmer disabled: keep block for quick restore.
+.card::after {
+  content: "";
+  position: absolute;
+  top: -30%;
+  left: -120px;
+  width: 40px;
+  height: 160%;
+  background-color: rgba(255, 255, 255, 0.5);
+  filter: blur(4px);
+  transform: translateX(-120px) rotate(30deg);
+  opacity: 0;
+  pointer-events: none;
+}
+*/
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--home-top-card-content-gap);
+  padding-right: calc(var(--home-arrow-size) + var(--home-top-card-padding));
+}
+
+.photoWrap {
+  flex: 0 0 auto;
+  width: var(--home-avatar-size);
+  height: var(--home-avatar-size);
+  border-radius: var(--home-avatar-radius);
+  overflow: hidden;
+}
+
+.photo {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center;
+}
+
+.text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--home-micro-gap);
+}
+
+.title {
+  font-family: var(--font-family-sans);
+  font-size: var(--home-font-size-lg);
+  line-height: var(--home-line-height-tight);
+  font-weight: var(--font-weight-bold);
+  color: var(--home-top-card-text-primary);
+}
+
+.subtitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--home-top-card-subtitle-gap);
+  min-width: 0;
+}
+
+.subtitle {
+  font-family: var(--font-family-sans);
+  font-size: var(--home-font-size-md);
+  line-height: var(--home-line-height-tight);
+  font-weight: var(--font-weight-regular);
+  color: var(--home-text-primary);
+}
+
+.icons {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--home-top-card-icon-gap);
+}
+
+.icon {
+  width: var(--home-icon-size);
+  height: var(--home-icon-size);
+  display: block;
+  transform-origin: 50% 55%;
+}
+
+.arrow {
+  position: absolute;
+  top: 50%;
+  right: var(--home-top-card-padding);
+  width: var(--home-arrow-size);
+  height: var(--home-arrow-size);
+  transform: translateY(-50%);
+}
+
+.arrowGlyph {
+  display: block;
+  color: var(--home-top-card-text-primary);
+}
+
+.arrowGlyph svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.card:hover {
+  background-color: #f0f3f6;
+}
+
+.card:hover .icon,
+.card.iconMotionActive .icon {
+  animation: topCardIconStepShift 620ms linear infinite;
+}
+
+
+.card:hover .icon:nth-child(1),
+.card.iconMotionActive .icon:nth-child(1) {
+  animation-delay: -160ms;
+}
+
+.card:hover .icon:nth-child(2),
+.card.iconMotionActive .icon:nth-child(2) {
+  animation-delay: -110ms;
+}
+
+.card:hover .icon:nth-child(3),
+.card.iconMotionActive .icon:nth-child(3) {
+  animation-delay: -40ms;
+}
+
+.card:hover .icon:nth-child(4),
+.card.iconMotionActive .icon:nth-child(4) {
+  animation-delay: -90ms;
+}
+
+/* Shimmer disabled: keep block for quick restore.
+.card:hover::after {
+  animation: topCardShimmer 4200ms cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+}
+*/
+
+@keyframes topCardIconStepShift {
+  0%,
+  18% {
+    transform: translate3d(-1.2px, 0, 0) rotate(-4deg);
+  }
+
+  34% {
+    transform: translate3d(0, -1.8px, 0) rotate(-0.8deg);
+  }
+
+  50%,
+  68% {
+    transform: translate3d(1.2px, 0, 0) rotate(4deg);
+  }
+
+  84% {
+    transform: translate3d(0, -1.8px, 0) rotate(0.8deg);
+  }
+
+  100% {
+    transform: translate3d(-1.2px, 0, 0) rotate(-4deg);
+  }
+}
+
+/* Shimmer disabled: keep keyframes for quick restore.
+@keyframes topCardShimmer {
+  0% {
+    transform: translateX(-120px) rotate(30deg);
+    opacity: 0;
+  }
+
+  8% {
+    opacity: 0.5;
+  }
+
+  26% {
+    transform: translateX(calc(var(--home-top-card-width) + 120px)) rotate(30deg);
+    opacity: 0.24;
+  }
+
+  34% {
+    transform: translateX(calc(var(--home-top-card-width) + 160px)) rotate(30deg);
+    opacity: 0;
+  }
+
+  35%,
+  100% {
+    transform: translateX(calc(var(--home-top-card-width) + 160px)) rotate(30deg);
+    opacity: 0;
+  }
+}
+*/
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+
+  /* Restore shimmer here too if re-enabled: add ", .card:hover::after" back to the selector. */
+  .card:hover .icon,
+  .card.iconMotionActive .icon {
+    animation: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .card {
+    width: 100%;
+  }
+
+  .card:hover {
+    background-color: var(--home-top-card-bg);
+  }
+
+  /* Restore shimmer here too if re-enabled: add ", .card:hover::after" back to the selector. */
+  .card:hover .icon {
+    animation: none;
+  }
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
