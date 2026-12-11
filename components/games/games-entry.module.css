@@ -38,7 +38,6 @@
 .experience[data-phase="scrolling"] .revealSpace,
 .experience[data-phase="opening"] .revealSpace,
 .experience[data-phase="open"] .revealSpace,
-.experience[data-phase="returning"] .revealSpace,
 .experience[data-phase="closing"] .revealSpace,
 :global(html[data-games-open="true"]) .experience[data-ready="false"] .revealSpace {
   height: var(--games-mascot-height);
@@ -51,8 +50,15 @@
   overflow-anchor: none;
   scroll-margin-top: var(--space-0);
 }
-.experience[data-phase="closed"] .panel { height: 0; visibility: hidden; overflow: clip; }
-.experience[data-phase="closed"] .frame { display: none; }
+.experience[data-phase="returning"] {
+  height: var(--games-return-height, var(--games-closed-height));
+  overflow-anchor: none;
+}
+.experience[data-phase="returning"] .revealSpace { height: 100%; }
+.experience[data-phase="closed"] .panel,
+.experience[data-phase="returning"] .panel { height: 0; visibility: hidden; overflow: clip; }
+.experience[data-phase="closed"] .frame,
+.experience[data-phase="returning"] .frame { display: none; }
 .panelClip { height: 100%; overflow: visible; }
 .panelContent { position: relative; height: 100%; }
 .message {
@@ -415,12 +421,14 @@
   --games-mascot-width: var(--games-closed-mascot-width);
   --games-mascot-height: var(--games-closed-mascot-height);
 }
-.experience[data-phase="closed"] .entryAnchor {
+.experience[data-phase="closed"] .entryAnchor,
+.experience[data-phase="returning"] .entryAnchor {
   position: fixed;
   top: var(--games-closed-mascot-top, calc(100svh - var(--games-mascot-height)));
   bottom: auto;
 }
-.experience[data-phase="closed"]:not([data-games-geometry-ready]) .entryAnchor {
+.experience[data-phase="closed"]:not([data-games-geometry-ready]) .entryAnchor,
+.experience[data-phase="returning"]:not([data-games-geometry-ready]) .entryAnchor {
   visibility: hidden;
 }
 :global(html[data-games-open="true"]) .experience[data-ready="false"] .entryAnchor {
@@ -456,7 +464,6 @@
   position: static;
   overflow: visible;
 }
-.experience[data-phase="returning"] .entryAnchor,
 .experience[data-phase="closing"] .entryAnchor { bottom: var(--games-return-offset); }
 .hoverImage { visibility: hidden; }
 .openHoverImage,

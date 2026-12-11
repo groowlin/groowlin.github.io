@@ -11,7 +11,7 @@ import type { GameProgress } from "./game-logic";
 import { createReactionState, hydrateReactionState, parseReactionState, reactToEvent } from "./reactions/engine";
 import { pixelPerfectReactionConfig } from "./reactions/pixel-perfect";
 import { mascotCopy } from "./reactions/copy";
-import { calculateGameFrameTop, nextFrame, scrollToElement, scrollToPageBottom, waitForCloseExit, waitForReturnThenReveal, type ExperiencePhase } from "./experience-lifecycle";
+import { calculateGameFrameTop, nextFrame, scrollToPageBottom, waitForCloseExit, waitForReturnThenReveal, type ExperiencePhase } from "./experience-lifecycle";
 import { clearMascotVisual, freezeMascotVisual, hideMascotAtAnchor, prepareMascotExit, revealMascot } from "./mascot-motion";
 import styles from "./games-entry.module.css";
 
@@ -368,12 +368,14 @@ export function GamesExperience({ routeActive, onExitComplete }: { routeActive: 
         setMascotOpen(false);
         await nextFrame(signal);
         clearMascotVisual(entryRef.current);
-        enterPhase("returning");
         await waitForReturnThenReveal(
-          () => scrollToElement(entryAnchorRef.current, "end", Boolean(reducedMotion), signal),
+          () => animateGameReturn(experienceRef.current, Boolean(reducedMotion), signal,
+            () => enterPhase("returning"),
+            () => {
+              if (interactionRef.current === controller && mountedRef.current && routeActiveRef.current) enterPhase("closed");
+            }),
           () => revealMascot(entryRef.current, Boolean(reducedMotion), signal, 2000)
         );
-        enterPhase("closed");
       }
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
@@ -444,6 +446,91 @@ function layoutTop(element: HTMLElement) {
     current = current.offsetParent as HTMLElement | null;
   }
   return top;
+}
+
+const returnRuns = new WeakMap<HTMLElement, AbortSignal>();
+
+async function animateGameReturn(
+  experience: HTMLElement | null,
+  reducedMotion: boolean,
+  signal: AbortSignal,
+  enterReturning: () => void,
+  enterClosed: () => void,
+): Promise<void> {
+  if (signal.aborted) throw new DOMException("Games interaction cancelled", "AbortError");
+  if (!experience) { enterClosed(); return; }
+  const startHeight = experience.offsetHeight;
+  returnRuns.set(experience, signal);
+  // Keep the first returning frame identical in height while the hidden panel collapses.
+  experience.style.setProperty("--games-return-height", `${startHeight}px`);
+  enterReturning();
+  try {
+    await nextFrame(signal);
+    await nextFrame(signal);
+    const startY = window.scrollY;
+    const documentWithoutReserve = document.documentElement.scrollHeight - experience.offsetHeight;
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let controls: ReturnType<typeof animate> | null = null;
+      const cleanup = () => {
+        controls?.stop();
+        signal.removeEventListener("abort", cancel);
+        window.removeEventListener("wheel", interrupt);
+        window.removeEventListener("touchstart", interrupt);
+        window.removeEventListener("pointerdown", interrupt);
+        window.removeEventListener("keydown", interruptKey);
+        window.removeEventListener("resize", interrupt);
+      };
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+      const cancel = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new DOMException("Games interaction cancelled", "AbortError"));
+      };
+      // Yield to user input without preventing the browser's normal scroll behavior.
+      const interrupt = () => finish();
+      const interruptKey = (event: KeyboardEvent) => {
+        if (event.defaultPrevented || event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+        if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) finish();
+      };
+      const update = (progress: number) => {
+        if (settled || signal.aborted) return;
+        const closedHeight = parseFloat(getComputedStyle(experience).getPropertyValue("--games-closed-height"));
+        const height = startHeight + (closedHeight - startHeight) * progress;
+        const closedDocumentHeight = documentWithoutReserve + closedHeight;
+        const destination = Math.max(0, Math.min(layoutTop(experience) + closedHeight - window.innerHeight, closedDocumentHeight - window.innerHeight));
+        // Move into the next valid range before shrinking it, within the same visual frame.
+        window.scrollTo({ top: startY + (destination - startY) * progress, behavior: "instant" });
+        experience.style.setProperty("--games-return-height", `${height}px`);
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      window.addEventListener("wheel", interrupt, { passive: true });
+      window.addEventListener("touchstart", interrupt, { passive: true });
+      window.addEventListener("pointerdown", interrupt, { passive: true });
+      window.addEventListener("keydown", interruptKey);
+      window.addEventListener("resize", interrupt, { passive: true });
+      if (reducedMotion) { update(1); finish(); return; }
+      // Shared motion-layout duration and motion-expressive easing; one clock owns both tracks.
+      controls = animate(0, 1, {
+        duration: 0.6,
+        ease: [0.22, 1, 0.36, 1],
+        onUpdate: update,
+        onComplete: () => { update(1); finish(); },
+      });
+    });
+  } finally {
+    if (returnRuns.get(experience) === signal) {
+      returnRuns.delete(experience);
+      enterClosed();
+      experience.style.removeProperty("--games-return-height");
+    }
+  }
 }
 
 function positionGameFrame(panel: HTMLElement | null, message: HTMLElement | null, frame: HTMLElement | null) {
