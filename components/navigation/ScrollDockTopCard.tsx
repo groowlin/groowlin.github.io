@@ -279,8 +279,8 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
     let mobileScrollEndFrame = 0;
     let mobileTouchActive = false;
     let mobileScrollInputBlocked = false;
-    let mobileCompactSpringRun = 0;
-    let mobileCompactSpringActive = false;
+    let mobileCompactMotionRun = 0;
+    let mobileCompactMotionActive = false;
     let mobileLastScrollY = window.scrollY;
     let mobileLayoutWidth = document.documentElement.clientWidth;
     let previousDesktopMatch = desktop.matches;
@@ -384,7 +384,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
         setMobilePill(true);
         return;
       }
-      if (mobileScrollGesture || mobileCompactSpringActive) return;
+      if (mobileScrollGesture || mobileCompactMotionActive) return;
       if (Math.abs(mobileCompactGoal - mobileCompactPhase) >= 0.000001 && !mobileCompactAnimation) {
         setMobileCompact(mobileCompactGoal === 1);
       }
@@ -395,9 +395,9 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       window.cancelAnimationFrame(mobileScrollEndFrame);
       mobileScrollEndFrame = 0;
       const gesture = mobileScrollGesture;
-      const ownedMotion = Boolean(gesture || mobileCompactSpringActive);
+      const ownedMotion = Boolean(gesture || mobileCompactMotionActive);
       mobileScrollGesture = null;
-      mobileCompactSpringRun += 1;
+      mobileCompactMotionRun += 1;
       if (ownedMotion) {
         mobileCompactAnimation?.stop();
         mobileCompactAnimation = null;
@@ -407,28 +407,27 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
           mobileCompactPhase = rest;
         }
       }
-      mobileCompactSpringActive = false;
+      mobileCompactMotionActive = false;
       mobileLastScrollY = window.scrollY;
     };
-    const springMobileCompact = (goal: number) => {
+    const settleMobileCompact = (goal: number) => {
       mobileCompactAnimation?.stop();
       mobileCompactAnimation = null;
-      const currentRun = ++mobileCompactSpringRun;
+      const currentRun = ++mobileCompactMotionRun;
       mobileCompactGoal = goal;
-      mobileCompactSpringActive = true;
+      mobileCompactMotionActive = true;
       const complete = () => {
-        if (currentRun !== mobileCompactSpringRun) return;
+        if (currentRun !== mobileCompactMotionRun) return;
         mobileCompactAnimation = null;
-        mobileCompactSpringActive = false;
+        mobileCompactMotionActive = false;
         mobileCompactPhase = goal;
         paintMobile();
       };
       if (reducedMotion || Math.abs(mobileCompactPhase - goal) < 0.000001) { complete(); return; }
-      mobileCompactAnimation = animateDockProgress({
-        from: mobileCompactPhase, goal,
-        arcLength: () => MOBILE_CONTROL_SIZE - MOBILE_COMPACT_CONTROL_SIZE,
+      mobileCompactAnimation = animate(mobileCompactPhase, goal, {
+        duration: 0.28, ease: [0.22, 1, 0.36, 1],
         onUpdate: (value) => {
-          if (currentRun !== mobileCompactSpringRun) return;
+          if (currentRun !== mobileCompactMotionRun) return;
           mobileCompactPhase = value;
           paintMobile();
         },
@@ -457,7 +456,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       mobileLastScrollY = window.scrollY;
       const gesture = mobileScrollGesture;
       mobileScrollGesture = null;
-      if (gesture && !gesture.committed) springMobileCompact(gesture.rollbackGoal);
+      if (gesture && !gesture.committed) settleMobileCompact(gesture.rollbackGoal);
     };
     const scheduleMobileScrollEnd = () => {
       window.clearTimeout(mobileScrollIdleTimer);
@@ -467,13 +466,13 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       const direction = delta > 0 ? 1 : -1;
       const goal = direction > 0 ? 1 : 0;
       let gesture = mobileScrollGesture;
-      if (!gesture && mobileCompactSpringActive && mobileCompactGoal === goal) return;
+      if (!gesture && mobileCompactMotionActive && mobileCompactGoal === goal) return;
       if (!gesture || gesture.direction !== direction) {
         const rollbackGoal = gesture && !gesture.committed ? gesture.rollbackGoal : mobileCompactGoal;
         mobileCompactAnimation?.stop();
         mobileCompactAnimation = null;
-        mobileCompactSpringRun += 1;
-        mobileCompactSpringActive = false;
+        mobileCompactMotionRun += 1;
+        mobileCompactMotionActive = false;
         gesture = { direction, originPhase: mobileCompactPhase, rollbackGoal, goal, distance: 0, committed: false };
         mobileScrollGesture = gesture;
         mobileCompactGoal = goal;
@@ -482,7 +481,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       if (gesture.committed) return;
       if (reducedMotion) {
         gesture.committed = true;
-        springMobileCompact(goal);
+        settleMobileCompact(goal);
         return;
       }
       gesture.distance += Math.abs(delta);
@@ -491,7 +490,7 @@ export function ScrollDockTopCard({ children, mobileChildren, routeKey, isWorkPa
       paintMobile();
       if (directProgress === 1) {
         gesture.committed = true;
-        springMobileCompact(goal);
+        settleMobileCompact(goal);
       }
     };
     mobileExpandRef.current = () => {
